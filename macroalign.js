@@ -16,7 +16,7 @@
  *    평면   : 요소(직선 · 크로소이드 · 원 · 난형 · 3차 포물선)를 차례로 잇는다. 요소 안에서 곡률은 길이를 따라 곧게 변한다(k0 → k1) —
  *             직선(0 → 0) · 원(1/R → 1/R) · 크로소이드(0 → 1/R) · 난형(1/R → 1/R2) 이 한 식이다. 크로소이드 · 난형의 좌표는 심프슨 적분(24 칸).
  *             3차 포물선(철도)만 식이 다르다 : 접선을 따라 잰 거리 x 에서 옆으로 y = x³ / (6·R·X1).
- *    종단   : VIP 사이는 직선 경사, VIP 에 곡선길이 L 이 있으면 포물선.
+ *    종단   : VIP 사이는 직선 경사, VIP 에 곡선길이 L 이 있으면 포물선. 앞 · 뒤 길이가 다르면(L1 · L2) VIP 자리에서 만나는 포물선 둘.
  *    편경사 : 왼쪽 · 오른쪽 따로, Station 사이를 곧게 잇는다.
  *  넣은 값이 서로 안 맞아도(겹치는 곡선 · 빈 칸 · 선형 밖의 Station) 멈추지 않는다 — 읽히는 값만 써서 이어 낸다.
  *  어디를 고쳐 넣었는지는 ips() 의 cut · over 에 남긴다. 맞는지 틀린지는 쓰는 사람이 본다.
@@ -27,7 +27,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
 
   function num(v, d) { var x = parseFloat(String(v).replace(/,/g, '')); return isFinite(x) ? x : d; }   // 「1,234.5」 도 읽는다
   function hyp(a, b) { return Math.sqrt(a * a + b * b); }
@@ -84,7 +84,7 @@
     rows(a.ips).forEach(function (r) {
       var x = num(r.x, NaN), y = num(r.y, NaN); if (!isFinite(x) || !isFinite(y)) return;
       var p = { E: en ? x : y, N: en ? y : x, R: Math.abs(num(r.R, 0)), A1: Math.abs(num(r.A1, 0)), A2: Math.abs(num(r.A2, 0)), R2: Math.abs(num(r.R2, 0)), AE: Math.abs(num(r.AE, 0)),
-                X1: Math.abs(num(r.X1, 0)), M: Math.abs(num(r.M, 0)), V: Math.abs(num(r.V, 0)), Cmax: Math.abs(num(r.Cmax, 0)), Cd: num(r.Cd, 0) }, q = P[P.length - 1];
+                X1: Math.abs(num(r.X1, 0)), X2: Math.abs(num(r.X2, NaN)), M: Math.abs(num(r.M, 0)), V: Math.abs(num(r.V, 0)), Cmax: Math.abs(num(r.Cmax, 0)), Cd: num(r.Cd, 0) }, q = P[P.length - 1];
       if (!q || hyp(p.E - q.E, p.N - q.N) > 1e-6) P.push(p);                                   // 같은 점을 거듭 넣은 것은 하나로
     });
     if (P.length < 2) P = [{ E: 0, N: 0, R: 0, A1: 0, A2: 0 }, { E: 100, N: 0, R: 0, A1: 0, A2: 0 }];   // 좌표가 모자라면 곧은 100 m 로 둔다
@@ -128,17 +128,21 @@
         //  3차 포물선 (철도) — 직선 · 포물선 · 원 · 포물선 · 직선.  X1 = 접선을 따라 잰 완화곡선 길이
         //  X1 을 안 넣었으면 캔트에서 잡는다 : C = 11.8·V²/R − Cd (mm. Cmax 를 넣었으면 그보다 크지 않게),  X1 = M × C
         //  원은 포물선의 끝(x = X1)에 접하게 놓는다 — 원의 중심은 접선에서 X1²/6R + R·cos τ, 시점에서 X1 − R·sin τ  (τ = atan(X1/2R))
+        //  나가는 쪽 길이가 다르면 X2 를 따로 넣는다 (비우면 X1 과 같다). 접선길이는 크로소이드와 같은 식이다 — 이정량 자리에 원 중심의 거리를 넣는다
         var X1 = P[i].X1, cant = 0;
         if (!(X1 > 0)) { cant = 11.8 * P[i].V * P[i].V / R - P[i].Cd; if (P[i].Cmax > 0 && cant > P[i].Cmax) cant = P[i].Cmax; X1 = P[i].M * cant / 1000; }
         inf.cubic = true; inf.cant = cant; inf.skipA = P[i].A1 > 0 || P[i].A2 > 0;
         if (!(X1 > 1e-6)) X1 = 0;
-        var xm = 2 * R * Math.tan(aD / 2); if (X1 > xm) { X1 = xm; inf.cut = true; }             // 완화곡선 둘이 교각보다 많이 돌면 줄여서 넣는다
-        var tau = Math.atan(X1 / (2 * R)), TP = (X1 - R * Math.sin(tau)) + (X1 * X1 / (6 * R) + R * Math.cos(tau)) * Math.tan(aD / 2);
-        inf.X1 = X1; inf.T1 = inf.T2 = TP; inf.L1 = inf.L2 = X1 > 0 ? cubLen(X1, R, X1) : 0; inf.Lc = R * Math.max(0, aD - 2 * tau);
+        var X2 = isFinite(P[i].X2) ? (P[i].X2 > 1e-6 ? P[i].X2 : 0) : X1, ta1 = Math.atan(X1 / (2 * R)), ta2 = Math.atan(X2 / (2 * R));
+        if (ta1 + ta2 > aD) { var fc = aD / (ta1 + ta2); ta1 *= fc; ta2 *= fc; X1 = 2 * R * Math.tan(ta1); X2 = 2 * R * Math.tan(ta2); inf.cut = true; }   // 완화곡선 둘이 교각보다 많이 돌면 줄여서 넣는다
+        var kp1 = X1 - R * Math.sin(ta1), kp2 = X2 - R * Math.sin(ta2), pp1 = X1 * X1 / (6 * R) + R * Math.cos(ta1), pp2 = X2 * X2 / (6 * R) + R * Math.cos(ta2), snP = Math.sin(aD), csP = Math.cos(aD);
+        var TP = X1 === X2 ? kp1 + pp1 * Math.tan(aD / 2) : kp1 + (pp2 - pp1 * csP) / snP;
+        inf.X1 = X1; inf.X2 = X2; inf.T1 = TP; inf.T2 = X1 === X2 ? TP : kp2 + (pp1 - pp2 * csP) / snP;
+        inf.L1 = X1 > 0 ? cubLen(X1, R, X1) : 0; inf.L2 = X2 > 0 ? cubLen(X2, R, X2) : 0; inf.Lc = R * Math.max(0, aD - ta1 - ta2);
         var leadP = (P[i].E - TP * cd - cE) * cd + (P[i].N - TP * sd - cN) * sd;
         if (leadP < -1e-4) inf.over = true;                                                    // 앞 곡선과 겹친다 — 직선 없이 바로 잇는다
         push('L', leadP, 0, 0);
-        inf.TS = s; if (X1 > 0) pushP(R, X1, sg, 0); inf.SC = s; push('C', inf.Lc, sg / R, sg / R); inf.CS = s; if (X1 > 0) pushP(R, X1, sg, 1); inf.ST = s;
+        inf.TS = s; if (X1 > 0) pushP(R, X1, sg, 0); inf.SC = s; push('C', inf.Lc, sg / R, sg / R); inf.CS = s; if (X2 > 0) pushP(R, X2, sg, 1); inf.ST = s;
       } else if (R > 0 && aD > 1e-7 && aD < Math.PI - 0.02) {
         var L1 = P[i].A1 * P[i].A1 / R, L2 = P[i].A2 * P[i].A2 / R, t1 = L1 / (2 * R), t2 = L2 / (2 * R);
         if (t1 + t2 > aD) { var f = aD / (t1 + t2); L1 *= f; L2 *= f; t1 *= f; t2 *= f; inf.cut = true; }   // 크로소이드가 교각보다 길면 줄여서 넣는다
@@ -162,11 +166,15 @@
   // ── 종단 ────────────────────────────────────────────────────────────────
   function buildProf(a) {
     var V = [], seen = {};
-    rows(a.vips).forEach(function (r) { var s = num(r.sta, NaN), y = num(r.el, NaN); if (isFinite(s) && isFinite(y) && !seen[s]) { seen[s] = 1; V.push({ s: s, y: y, L: Math.abs(num(r.L, 0)) }); } });
+    rows(a.vips).forEach(function (r) { var s = num(r.sta, NaN), y = num(r.el, NaN); if (isFinite(s) && isFinite(y) && !seen[s]) {
+      //  L = 종단곡선 길이 (VIP 앞뒤로 반씩).  L1 · L2 = 앞 · 뒤 길이를 따로 (비대칭) — 하나만 넣으면 다른 쪽은 L − 그 값, L 도 없으면 같은 값
+      var L = Math.abs(num(r.L, 0)), a1 = Math.abs(num(r.L1, NaN)), a2 = Math.abs(num(r.L2, NaN)), h1 = isFinite(a1), h2 = isFinite(a2);
+      if (!h1 && !h2) { a1 = a2 = L / 2; } else { if (!h1) a1 = L > a2 ? L - a2 : a2; if (!h2) a2 = L > a1 ? L - a1 : a1; L = a1 + a2; }
+      seen[s] = 1; V.push({ s: s, y: y, L: L, L1: a1, L2: a2 }); } });
     V.sort(function (p, q) { return p.s - q.s; });
     var n = V.length, g = [], i;
     for (i = 0; i + 1 < n; i++) g.push((V[i + 1].y - V[i].y) / (V[i + 1].s - V[i].s));
-    for (i = 0; i < n; i++) { var v = V[i]; v.name = 'VIP' + (i + 1); v.g1 = i > 0 ? g[i - 1] : null; v.g2 = i < n - 1 ? g[i] : null; if (i === 0 || i === n - 1) v.L = 0; v.bvc = v.s - v.L / 2; v.evc = v.s + v.L / 2; }
+    for (i = 0; i < n; i++) { var v = V[i]; v.name = 'VIP' + (i + 1); v.g1 = i > 0 ? g[i - 1] : null; v.g2 = i < n - 1 ? g[i] : null; if (i === 0 || i === n - 1) v.L = v.L1 = v.L2 = 0; if (!(v.L1 > 0) || !(v.L2 > 0)) v.L = v.L1 = v.L2 = 0; v.bvc = v.s - v.L1; v.evc = v.s + v.L2; }
     return { V: V, g: g };
   }
   //  Station S 의 계획고 y · 종단경사 g(비율)
@@ -174,7 +182,14 @@
     var V = pf.V, n = V.length;
     if (!n) return { y: 0, g: 0 };
     if (n === 1) return { y: V[0].y, g: 0 };
-    for (var i = 1; i < n - 1; i++) { var v = V[i]; if (v.L > 0 && S > v.bvc && S < v.evc) { var x = S - v.bvc, r = (v.g2 - v.g1) / v.L; return { y: v.y - v.g1 * v.L / 2 + v.g1 * x + r * x * x / 2, g: v.g1 + r * x }; } }
+    for (var i = 1; i < n - 1; i++) { var v = V[i]; if (v.L > 0 && S > v.bvc && S < v.evc) {
+      var x = S - v.bvc, r = (v.g2 - v.g1) / v.L, a1 = v.L1 == null ? v.L / 2 : v.L1, a2 = v.L - a1;
+      if (Math.abs(a1 - a2) < 1e-12) return { y: v.y - v.g1 * v.L / 2 + v.g1 * x + r * x * x / 2, g: v.g1 + r * x };
+      //  비대칭 — VIP 자리에서 만나는 포물선 둘. 만나는 점의 경사 gm = BVC 와 EVC 를 이은 선의 경사, 높이 = VIP + (g2 − g1)·L1·L2 / 2(L1 + L2)
+      var gm = (v.g1 * a1 + v.g2 * a2) / v.L, r1 = (gm - v.g1) / a1, r2 = (v.g2 - gm) / a2, u = x - a1;
+      if (u <= 0) return { y: v.y - v.g1 * a1 + v.g1 * x + r1 * x * x / 2, g: v.g1 + r1 * x };
+      return { y: v.y + (v.g2 - v.g1) * a1 * a2 / (2 * v.L) + gm * u + r2 * u * u / 2, g: gm + r2 * u };
+    } }
     var j = 0; while (j < n - 2 && S > V[j + 1].s) j++;
     return { y: V[j].y + pf.g[j] * (S - V[j].s), g: pf.g[j] };
   }
@@ -228,17 +243,17 @@
     //    cut  크로소이드가 교각보다 길어 줄여 넣었다      over  앞 곡선과 겹쳐서 직선 없이 이었다
     //    egg  난형 IP 다 — R2 · AE · LE(난형 길이). TS = SC = 난형 시점, CS = ST = 난형 종점.  dIA = IP 꺾은선의 교각 − 난형이 도는 각 (도)
     //    mismatch  그 둘이 10 초 넘게 다르다 (입력이 안 맞는다 — 시작 쪽에서 방향이 꺾인다)      ignoredA  난형 · 3차 포물선 IP 에 같이 넣은 A1 · A2 는 쓰지 않았다
-    //    cubic  3차 포물선 IP 다 — X1 접선을 따라 잰 완화곡선 길이 · L1 = L2 곡선을 따라 잰 길이 · cant 캔트(mm, M · V 로 잡았을 때).  TS · SC · CS · ST = SP · PC · CP · PS
+    //    cubic  3차 포물선 IP 다 — X1 · X2 접선을 따라 잰 완화곡선 길이(들어가는 쪽 · 나가는 쪽) · L1 · L2 곡선을 따라 잰 길이 · cant 캔트(mm, M · V 로 잡았을 때).  TS · SC · CS · ST = SP · PC · CP · PS
     AL.ips = function () {
       return pl.rep.map(function (r) {
         return { name: r.name, IA: r.D * 180 / Math.PI, R: r.R, A1: r.cubic ? 0 : Math.sqrt(r.L1 * r.R), A2: r.cubic ? 0 : Math.sqrt(r.L2 * r.R), L1: r.L1, L2: r.L2, Lc: r.Lc, T1: r.T1, T2: r.T2,
                  TS: sta0 + r.TS, SC: sta0 + r.SC, CS: sta0 + r.CS, ST: sta0 + r.ST, cut: !!r.cut, over: !!r.over,
                  egg: !!r.egg, R2: r.R2 || 0, AE: r.AE || 0, LE: r.LE || 0, dIA: (r.dA || 0) * 180 / Math.PI, mismatch: !!r.mis, ignoredA: !!r.skipA,
-                 cubic: !!r.cubic, X1: r.X1 || 0, cant: r.cant || 0 };
+                 cubic: !!r.cubic, X1: r.X1 || 0, X2: r.X2 || 0, cant: r.cant || 0 };
       });
     };
-    //  VIP 마다 — g1 · g2 들어오는 · 나가는 경사(비율)  L 곡선길이  BVC · EVC Station
-    AL.vips = function () { return pf.V.map(function (v) { return { name: v.name, sta: v.s, el: v.y, L: v.L, g1: v.g1, g2: v.g2, BVC: v.bvc, EVC: v.evc }; }); };
+    //  VIP 마다 — g1 · g2 들어오는 · 나가는 경사(비율)  L 곡선길이 (L1 · L2 앞 · 뒤)  BVC · EVC Station
+    AL.vips = function () { return pf.V.map(function (v) { var a1 = v.L1 == null ? v.L / 2 : v.L1; return { name: v.name, sta: v.s, el: v.y, L: v.L, L1: a1, L2: v.L - a1, g1: v.g1, g2: v.g2, BVC: v.bvc, EVC: v.evc }; }); };
     //  요소표 — 숫자만 든 객체. JSON 으로 다른 프로그램(서버)에 넘기고, 받은 쪽은 fromElements() 로 「읽기」만 하면 된다
     AL.elements = function () {
       return { v: VERSION, axis: AL.axis, sta0: sta0,
@@ -256,8 +271,9 @@
   //    sta0  첫 점(BP)의 Station (m)
   //    ips   [{ x, y, R, A1, A2 }]   첫 줄 = BP, 끝 줄 = EP, 사이 = IP. R · A1 · A2 는 IP 에만 쓴다 (비우면 0)
   //          [{ x, y, R, R2, AE }]   난형 IP — 반경 R 에서 R2 로 가는 크로소이드 하나 (매개변수 AE). 앞뒤 원곡선은 따로 IP 로 넣는다
-  //          [{ x, y, R, X1 }]       3차 포물선 IP (철도) — X1 = 접선을 따라 잰 완화곡선 길이.  X1 대신 { M, V [, Cmax, Cd] } 를 넣으면 캔트에서 잡는다
+  //          [{ x, y, R, X1 }]       3차 포물선 IP (철도) — X1 = 접선을 따라 잰 완화곡선 길이 (나가는 쪽이 다르면 X2 도).  X1 대신 { M, V [, Cmax, Cd] } 를 넣으면 캔트에서 잡는다
   //    vips  [{ sta, el, L }]        L = 종단곡선 길이 (비우면 꺾인 채). 첫 · 끝 VIP 의 L 은 쓰지 않는다
+  //          [{ sta, el, L1, L2 }]   비대칭 종단곡선 — VIP 앞 길이 L1 · 뒤 길이 L2
   //    sl · sr  [{ sta, pct }]       왼쪽 · 오른쪽 편경사 (%). 중심에서 바깥으로 오르면 +
   function build(input) {
     var a = (input && typeof input === 'object') ? input : {};

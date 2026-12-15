@@ -97,6 +97,19 @@ for (const [R, X1, IAdeg, sg] of [[500, 191.16, 50.7, -1], [600, 120, 35, 1], [1
   const B = MA.fromElements(JSON.parse(JSON.stringify(A.elements()))); let mx = 0; for (let k = -2; k <= 42; k++) { const s = A.sta0 + A.length * k / 40, p = A.at(s), q = B.at(s); mx = Math.max(mx, Math.abs(p.X - q.X), Math.abs(p.Y - q.Y), Math.abs(p.az - q.az)); }
   ok(mx === 0, tag + ' : 요소표로 읽은 값이 다르다');
 }
+// ── 3차 포물선 : 들어가는 쪽 · 나가는 쪽 길이가 다를 때 (X1 ≠ X2) — 끝이 EP 에 닿는가, 양쪽 끝이 제 식대로인가
+for (const [R, X1, X2, IAdeg, sg] of [[500, 191.16, 90, 50.7, -1], [600, 60, 150, 35, 1], [400, 0, 120, 40, 1], [800, 100, 0, 25, -1]]) {
+  const IA = IAdeg * Math.PI / 180, T = 1500, tag = '3차 포물선 R ' + R + ' X1 ' + X1 + ' X2 ' + X2, ex = T + T * Math.cos(sg * IA), ey = T * Math.sin(sg * IA);
+  const A = MA.build({ axis: 'EN', ips: [{ x: 0, y: 0 }, { x: T, y: 0, R: R, X1: X1 || 1e-9, X2: X2 }, { x: ex, y: ey }] }), r = A.ips()[0], e = A.at(A.end), t1 = Math.atan(X1 / (2 * R)), t2 = Math.atan(X2 / (2 * R));
+  ok(Math.hypot(e.E - ex, e.N - ey) < 1e-9 && !r.cut && !r.over, tag + ' : 끝이 EP 에 안 닿는다 (' + E(Math.hypot(e.E - ex, e.N - ey)) + ')');
+  ok(Math.abs(r.Lc - R * (IA - t1 - t2)) < 1e-9 && Math.abs(r.L1 - (X1 ? X1 + X1 ** 3 / (40 * R * R) : 0)) < 1e-9 && Math.abs(r.L2 - (X2 ? X2 + X2 ** 3 / (40 * R * R) : 0)) < 1e-9, tag + ' : 길이');
+  const pc = A.at(r.SC - 1e-9), cp = A.at(r.CS + 1e-9), ps = A.at(r.ST), ux = Math.cos(sg * IA), uy = Math.sin(sg * IA), bx = ps.E - cp.E, by = ps.N - cp.N;   // 나가는 쪽 : PS 에서 거꾸로 X2, 옆으로 X2²/6R
+  ok(Math.abs(pc.E - (T - r.T1) - X1) < 1e-8 && Math.abs(pc.N - sg * X1 * X1 / (6 * R)) < 1e-8 && Math.abs(pc.h - sg * t1) < 1e-9, tag + ' : 들어가는 쪽 끝');
+  ok(Math.abs(bx * ux + by * uy - X2) < 1e-8 && Math.abs(-bx * uy + by * ux + sg * X2 * X2 / (6 * R)) < 1e-8 && Math.abs(Math.sin(cp.h - (sg * IA - sg * t2))) < 1e-9 && Math.abs(Math.hypot(ps.E - T, ps.N) - r.T2) < 1e-9, tag + ' : 나가는 쪽 끝');
+  let mp = 0, mj = 0; [r.TS, r.SC, r.CS, r.ST].forEach(s => { const u = A.at(s - 1e-7), v = A.at(s + 1e-7); mp = Math.max(mp, Math.hypot(u.E - v.E, u.N - v.N)); mj = Math.max(mj, Math.abs(Math.sin(u.h - v.h))); });
+  ok(mp < 1e-6 && mj < 1e-8, tag + ' : 요소 이음에서 끊긴다');
+}
+
 { // 캔트에서 X1 을 잡는다 : C = 11.8·V²/R (mm),  X1 = M × C.   Cmax 를 넣으면 그보다 크지 않게.   교각보다 길면 줄인다
   const mk = o => MA.build({ axis: 'EN', ips: [{ x: 0, y: 0 }, Object.assign({ x: 1500, y: 0, R: 500 }, o), { x: 2500, y: 1200 }] }).ips()[0];
   const a = mk({ M: 1000, V: 90 }), b = mk({ M: 1000, V: 90, Cmax: 160 }), c = mk({ M: 600, V: 90, Cd: 31.16 }), d = mk({ X1: 191.16 }), z = mk({ X1: 900 });
@@ -104,6 +117,25 @@ for (const [R, X1, IAdeg, sg] of [[500, 191.16, 50.7, -1], [600, 120, 35, 1], [1
   ok(Math.abs(b.X1 - 160) < 1e-9 && Math.abs(c.X1 - 96) < 1e-9, 'Cmax · Cd 를 넣었을 때의 X1 ' + b.X1 + ' · ' + c.X1);
   ok(z.cut && z.Lc < 1e-9 && Math.abs(z.X1 - 2 * 500 * Math.tan(Math.abs(z.IA) * Math.PI / 360)) < 1e-9, '교각보다 긴 완화곡선을 줄여 넣지 않았다');
 }
+
+// ── 비대칭 종단곡선 : BVC · VIP · EVC 에서 높이 · 경사가 이어지는가,  VIP 자리의 높이 · 경사,  L1 = L2 면 대칭과 같은가
+for (const [L1, L2, e0, e1, e2] of [[80, 160, 50, 41, 49], [200, 60, 10, 22, 15], [30, 30.5, 0, 3, 3.2]]) {
+  const mk = v => MA.build({ axis: 'EN', ips: [{ x: 0, y: 0 }, { x: 1200, y: 0 }], vips: [{ sta: 0, el: e0 }, Object.assign({ sta: 400, el: e1 }, v), { sta: 1000, el: e2 }] });
+  const A = mk({ L1, L2 }), v = A.vips()[1], g1 = (e1 - e0) / 400, g2 = (e2 - e1) / 600, tag = '비대칭 종단곡선 ' + L1 + ' + ' + L2, d = 1e-7;
+  ok(Math.abs(v.BVC - (400 - L1)) < 1e-12 && Math.abs(v.EVC - (400 + L2)) < 1e-12 && v.L === L1 + L2 && v.L1 === L1 && v.L2 === L2, tag + ' : BVC · EVC');
+  let mj = 0, mg = 0; [v.BVC, 400, v.EVC].forEach(s => { mj = Math.max(mj, Math.abs(A.at(s - d).el - A.at(s + d).el)); mg = Math.max(mg, Math.abs(A.at(s - d).g - A.at(s + d).g)); });
+  ok(mj < 1e-7 && mg < 1e-8, tag + ' : 높이나 경사가 끊긴다 (' + E(mj) + ' · ' + E(mg) + ')');
+  ok(Math.abs(A.at(v.BVC).el - (e1 - g1 * L1)) < 1e-12 && Math.abs(A.at(v.EVC).el - (e1 + g2 * L2)) < 1e-12 && Math.abs(A.at(v.BVC).g - g1) < 1e-15 && Math.abs(A.at(v.EVC).g - g2) < 1e-15, tag + ' : BVC · EVC 의 높이 · 경사가 접선과 다르다');
+  ok(Math.abs(A.at(400).el - e1 - (g2 - g1) * L1 * L2 / (2 * (L1 + L2))) < 1e-12 && Math.abs(A.at(400).g - (g1 * L1 + g2 * L2) / (L1 + L2)) < 1e-12, tag + ' : VIP 자리의 높이 · 경사');
+  let mc = 0; for (const [a, b] of [[v.BVC, 400], [400, v.EVC]]) for (let k = 1; k < 9; k++) { const s = a + (b - a) * k / 9, h = (b - a) / 20; mc = Math.max(mc, Math.abs((A.at(s + h).g - A.at(s).g) - (A.at(s).g - A.at(s - h).g))); }
+  ok(mc < 1e-12, tag + ' : 구간 안에서 경사가 곧게 변하지 않는다');
+  const B = MA.fromElements(JSON.parse(JSON.stringify(A.elements()))); let mx = 0; for (let s = -50; s <= 1250; s += 12.5) mx = Math.max(mx, Math.abs(A.at(s).el - B.at(s).el), Math.abs(A.at(s).g - B.at(s).g));
+  ok(mx === 0, tag + ' : 요소표로 읽은 값이 다르다');
+}
+{ const mk = v => MA.build({ axis: 'EN', ips: [{ x: 0, y: 0 }, { x: 1200, y: 0 }], vips: [{ sta: 0, el: 50 }, Object.assign({ sta: 400, el: 41 }, v), { sta: 1000, el: 49 }] });
+  const S = mk({ L: 240 }), same = (A, t) => { let mx = 0; for (let s = 0; s <= 1000; s += 7) mx = Math.max(mx, Math.abs(A.at(s).el - S.at(s).el), Math.abs(A.at(s).g - S.at(s).g)); ok(mx === 0, t + ' (' + E(mx) + ')'); };
+  same(mk({ L1: 120, L2: 120 }), 'L1 = L2 = 120 이 L 240 과 다르다'); same(mk({ L1: 120 }), 'L1 만 넣은 것(다른 쪽도 같은 값)이 L 240 과 다르다');
+  const h = mk({ L: 240, L1: 80 }).vips()[1]; ok(h.L1 === 80 && h.L2 === 160 && h.BVC === 320 && h.EVC === 560, 'L 240 · L1 80 → L2 160'); }
 
 // ── 기준값
 const stasOf = A => { const st = []; for (let k = -2; k <= 22; k++) st.push(A.sta0 + A.length * k / 20); A.ips().forEach(r => st.push(r.TS, r.SC, r.CS, r.ST)); A.vips().forEach(v => st.push(v.BVC, v.sta, v.EVC)); return st; };
