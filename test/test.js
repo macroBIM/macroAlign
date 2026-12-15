@@ -1,5 +1,5 @@
 //  node test/test.js
-//  ① 식 자체가 맞는지 — 다른 길로 구한 값과 견준다 (닫힘 · 교과서 급수식 · 촘촘한 적분 · 세 점의 원 · 종단곡선)
+//  ① 식 자체가 맞는지 — 다른 길로 구한 값과 견준다 (닫힘 · 교과서 급수식 · 촘촘한 적분 · 세 점의 원 · 종단곡선 · 난형 · 3차 포물선)
 //  ② 기준값(test/expected.json)과 같은지 — macroBIM 서버 엔진(PHP)이 같은 입력으로 낸 값이다
 const MA = require('../macroalign.js'), cases = require('./cases.js'), fs = require('fs'), path = require('path');
 let fail = 0, n = 0;
@@ -50,6 +50,60 @@ cases.forEach(c => { const A = MA.build(c.a), kink = A.ips().filter(r => !(r.R >
 cases.forEach(c => { const A = MA.build(c.a), B = MA.fromElements(JSON.parse(JSON.stringify(A.elements()))); let mx = 0;
   for (let k = -3; k <= 43; k++) { const s = A.sta0 + A.length * k / 40, p = A.at(s), q = B.at(s); ['X', 'Y', 'az', 'el', 'g', 'sl', 'sr'].forEach(key => { mx = Math.max(mx, Math.abs(p[key] - q[key])); }); }
   ok(mx === 0, c.name + ' : 요소표로 읽은 값이 다르다 (' + E(mx) + ')'); });
+
+// ── 난형 : 원(R1) – 난형 – 원(R2) 을 손으로 이어 놓고, 요소마다의 IP(시작 접선과 끝 접선이 만나는 점)를 넣었을 때 그 사슬이 그대로 나오는가
+for (const [R1, R2, AE, a, b, sg] of [[400, 150, 180, 120, 90, 1], [160, 600, 140, 60, 150, -1], [1000, 1500, 570, 200, 100, 1]]) {
+  const LE = AE * AE * Math.abs(1 / R1 - 1 / R2), kOf = t => sg * (1 / R1 + (1 / R2 - 1 / R1) * t / LE);
+  const arc = (p, R, L) => { const h1 = p.h + sg * L / R; return { E: p.E + sg * R * (Math.sin(h1) - Math.sin(p.h)), N: p.N - sg * R * (Math.cos(h1) - Math.cos(p.h)), h: h1 }; };
+  const egg = p => { let m = 400000, E = p.E, N = p.N, st = LE / m; for (let i = 0; i < m; i++) { const t = (i + 0.5) * st, h = p.h + sg * (t / R1 + (1 / R2 - 1 / R1) * t * t / (2 * LE)); E += Math.cos(h) * st; N += Math.sin(h) * st; } return { E, N, h: p.h + sg * LE * (1 / R1 + 1 / R2) / 2 }; };
+  const X = (p, q) => { const t = ((q.E - p.E) * Math.sin(q.h) - (q.N - p.N) * Math.cos(q.h)) / (Math.cos(p.h) * Math.sin(q.h) - Math.sin(p.h) * Math.cos(q.h)); return { x: p.E + t * Math.cos(p.h), y: p.N + t * Math.sin(p.h) }; };
+  const p0 = { E: 50, N: -20, h: 0.3 }, p1 = arc(p0, R1, a), p2 = egg(p1), p3 = arc(p2, R2, b), tail = 80, tag = '난형 R ' + R1 + ' → ' + R2;
+  const mk = ae => MA.build({ axis: 'EN', ips: [{ x: p0.E - 40 * Math.cos(p0.h), y: p0.N - 40 * Math.sin(p0.h) }, Object.assign(X(p0, p1), { R: R1 }), Object.assign(X(p1, p2), { R: R1, R2: R2, AE: ae }), Object.assign(X(p2, p3), { R: R2 }), { x: p3.E + tail * Math.cos(p3.h), y: p3.N + tail * Math.sin(p3.h) }] });
+  const A = mk(AE), r = A.ips(), e = A.at(A.end), ty = A.plan.els.filter(q => q.L > 1e-4).map(q => q.type).join('');   // 난형의 좌표는 24 칸 적분이라 이음에 0.01 mm 짜리 직선이 낄 수 있다
+  ok(ty === 'LCECL', tag + ' : 요소가 ' + ty + ' (직선 · 원 · 난형 · 원 · 직선이어야 한다)');
+  ok(r[1].egg && !r[1].mismatch && Math.abs(r[1].dIA) < 1e-6 && !r.some(q => q.over), tag + ' : 맞는 입력인데 안 맞는다고 한다 (dIA ' + r[1].dIA + ')');
+  ok(Math.abs(r[1].LE - LE) < 1e-12 && Math.abs(A.length - (40 + a + LE + b + tail)) < 5e-5, tag + ' : 길이 ' + A.length + ' ↔ ' + (40 + a + LE + b + tail));
+  ok(Math.hypot(e.E - (p3.E + tail * Math.cos(p3.h)), e.N - (p3.N + tail * Math.sin(p3.h))) < 5e-5, tag + ' : 끝이 EP 에 안 닿는다 (' + E(Math.hypot(e.E - (p3.E + tail * Math.cos(p3.h)), e.N - (p3.N + tail * Math.sin(p3.h)))) + ')');
+  const q1 = A.at(r[1].TS + 1e-9), q2 = A.at(r[1].ST - 1e-9), m = A.at(40 + a + LE / 2);
+  if (process.argv[2] === '-v') console.log(tag, '끝 ↔ EP', E(Math.hypot(e.E - (p3.E + tail * Math.cos(p3.h)), e.N - (p3.N + tail * Math.sin(p3.h)))), '난형 종점', E(Math.hypot(q2.E - p2.E, q2.N - p2.N)), '도는 각', (LE * (1 / R1 + 1 / R2) / 2 * 180 / Math.PI).toFixed(1) + '°');
+  ok(Math.hypot(q1.E - p1.E, q1.N - p1.N) < 5e-5 && Math.hypot(q2.E - p2.E, q2.N - p2.N) < 5e-5, tag + ' : 난형의 시점 · 종점이 손으로 이은 자리와 다르다');
+  ok(Math.abs(q1.k - sg / R1) < 1e-9 && Math.abs(q2.k - sg / R2) < 1e-9 && Math.abs(m.k - kOf(LE / 2)) < 1e-12, tag + ' : 난형 안의 곡률');
+  // 안 맞는 입력 (AE 를 바꾼다) — 알리기만 한다. 원호를 채워 넣지 않고, 난형의 끝은 나가는 꺾은선에 접한다
+  const B = mk(AE * 0.9), rb = B.ips()[1], LB = AE * AE * 0.81 * Math.abs(1 / R1 - 1 / R2), eb = B.at(rb.ST - 1e-9), i2 = X(p1, p2), i3 = X(p2, p3), ho = Math.atan2(i3.y - i2.y, i3.x - i2.x);
+  ok(rb.mismatch && !rb.over && Math.abs(rb.dIA) > 0.01 && Math.abs(rb.LE - LB) < 1e-9, tag + ' : 안 맞는 입력인데 알리지 않는다');
+  ok(B.plan.els.filter(q => q.type === 'C').length === 2 && B.plan.els.filter(q => q.type === 'E').length === 1, tag + ' : 안 맞는 입력에 원호를 더 넣었다');
+  ok(Math.abs(Math.sin(eb.h - ho)) < 1e-9 && Math.abs((eb.E - i2.x) * Math.sin(ho) - (eb.N - i2.y) * Math.cos(ho)) < 1e-6, tag + ' : 안 맞는 입력에서 난형의 끝이 나가는 꺾은선에 접하지 않는다');
+}
+
+// ── 3차 포물선 (철도) : 직선 · 포물선 · 원 · 포물선 · 직선
+for (const [R, X1, IAdeg, sg] of [[500, 191.16, 50.7, -1], [600, 120, 35, 1], [1200, 90, 12, 1], [300, 60, 80, -1]]) {
+  const IA = IAdeg * Math.PI / 180, T = 1500, tag = '3차 포물선 R ' + R + ' X1 ' + X1;
+  const A = MA.build({ axis: 'EN', sta0: 200, ips: [{ x: 0, y: 0 }, { x: T, y: 0, R: R, X1: X1 }, { x: T + T * Math.cos(sg * IA), y: T * Math.sin(sg * IA) }] }), r = A.ips()[0], e = A.at(A.end);
+  const tau = Math.atan(X1 / (2 * R)), Lp = X1 + X1 ** 3 / (40 * R * R);
+  ok(A.plan.els.map(q => q.type).join('') === 'LPCPL' && r.cubic && !r.cut && !r.over, tag + ' : 요소가 ' + A.plan.els.map(q => q.type).join(''));
+  ok(Math.hypot(e.E - (T + T * Math.cos(sg * IA)), e.N - T * Math.sin(sg * IA)) < 1e-9, tag + ' : 끝이 EP 에 안 닿는다 (접선길이)');
+  ok(Math.abs(r.L1 - Lp) < 1e-12 && Math.abs(r.Lc - R * (IA - 2 * tau)) < 1e-9 && Math.abs(r.SC - r.TS - Lp) < 1e-9 && Math.abs(r.ST - r.CS - Lp) < 1e-9, tag + ' : 완화곡선 · 원곡선의 길이');
+  const sp = A.at(r.TS), pc = A.at(r.SC - 1e-9), x0 = T - r.T1;
+  ok(Math.abs(sp.E - x0) < 1e-9 && Math.abs(sp.N) < 1e-9 && Math.abs(pc.E - x0 - X1) < 1e-8 && Math.abs(pc.N - sg * X1 * X1 / (6 * R)) < 1e-8 && Math.abs(pc.h - sg * tau) < 1e-9, tag + ' : PC 가 (X1, X1²/6R) · 접선각 atan(X1/2R) 이 아니다');
+  let my = 0, ms = 0, mh = 0; for (let k = 1; k < 20; k++) { const l = Lp * k / 20, p = A.at(r.TS + l), x = p.E - x0; my = Math.max(my, Math.abs(p.N - sg * x ** 3 / (6 * R * X1))); ms = Math.max(ms, Math.abs(l - (x + x ** 5 / (40 * R * R * X1 * X1)))); mh = Math.max(mh, Math.abs(Math.tan(p.h) - sg * x * x / (2 * R * X1))); }
+  ok(my < 1e-9 && ms < 1e-9 && mh < 1e-12, tag + ' : 포물선 안의 점 (y ' + E(my) + ' · 길이 ' + E(ms) + ' · 방향 ' + E(mh) + ')');
+  // 나가는 포물선은 들어가는 포물선을 IP 의 이등분선에 비춘 것이다
+  let mm = 0; const bx = Math.cos((Math.PI + sg * IA) / 2), by = Math.sin((Math.PI + sg * IA) / 2); for (let k = 0; k <= 20; k++) { const l = Lp * k / 20, p = A.at(r.TS + l), q = A.at(r.ST - l), dx = p.E - T, dy = p.N, d = 2 * (dx * bx + dy * by); mm = Math.max(mm, Math.hypot(T + d * bx - dx - q.E, d * by - dy - q.N)); }
+  ok(mm < 1e-8, tag + ' : 들어가는 쪽과 나가는 쪽이 대칭이 아니다 (' + E(mm) + ')');
+  const a = A.at(r.SC), b = A.at((r.SC + r.CS) / 2), d = A.at(r.CS), la = Math.hypot(b.E - d.E, b.N - d.N), lb = Math.hypot(a.E - d.E, a.N - d.N), lc = Math.hypot(a.E - b.E, a.N - b.N), ar = Math.abs((b.E - a.E) * (d.N - a.N) - (d.E - a.E) * (b.N - a.N)) / 2;
+  ok(Math.abs(la * lb * lc / (4 * ar) - R) < 1e-6, tag + ' : 원곡선 세 점의 원 ' + (la * lb * lc / (4 * ar)));
+  let mp = 0, mj = 0; [r.TS, r.SC, r.CS, r.ST].forEach(s => { const u = A.at(s - 1e-7), v = A.at(s + 1e-7); mp = Math.max(mp, Math.hypot(u.E - v.E, u.N - v.N)); mj = Math.max(mj, Math.abs(Math.sin(u.h - v.h))); });
+  ok(mp < 1e-6 && mj < 1e-8, tag + ' : 요소 이음에서 끊긴다 (좌표 ' + E(mp) + ' · 방향 ' + E(mj) + ')');
+  const B = MA.fromElements(JSON.parse(JSON.stringify(A.elements()))); let mx = 0; for (let k = -2; k <= 42; k++) { const s = A.sta0 + A.length * k / 40, p = A.at(s), q = B.at(s); mx = Math.max(mx, Math.abs(p.X - q.X), Math.abs(p.Y - q.Y), Math.abs(p.az - q.az)); }
+  ok(mx === 0, tag + ' : 요소표로 읽은 값이 다르다');
+}
+{ // 캔트에서 X1 을 잡는다 : C = 11.8·V²/R (mm),  X1 = M × C.   Cmax 를 넣으면 그보다 크지 않게.   교각보다 길면 줄인다
+  const mk = o => MA.build({ axis: 'EN', ips: [{ x: 0, y: 0 }, Object.assign({ x: 1500, y: 0, R: 500 }, o), { x: 2500, y: 1200 }] }).ips()[0];
+  const a = mk({ M: 1000, V: 90 }), b = mk({ M: 1000, V: 90, Cmax: 160 }), c = mk({ M: 600, V: 90, Cd: 31.16 }), d = mk({ X1: 191.16 }), z = mk({ X1: 900 });
+  ok(Math.abs(a.cant - 191.16) < 1e-9 && Math.abs(a.X1 - 191.16) < 1e-9 && Math.abs(a.T1 - d.T1) < 1e-12, '캔트에서 잡은 X1 ' + a.X1 + ' (191.16 이어야 한다)');
+  ok(Math.abs(b.X1 - 160) < 1e-9 && Math.abs(c.X1 - 96) < 1e-9, 'Cmax · Cd 를 넣었을 때의 X1 ' + b.X1 + ' · ' + c.X1);
+  ok(z.cut && z.Lc < 1e-9 && Math.abs(z.X1 - 2 * 500 * Math.tan(Math.abs(z.IA) * Math.PI / 360)) < 1e-9, '교각보다 긴 완화곡선을 줄여 넣지 않았다');
+}
 
 // ── 기준값
 const stasOf = A => { const st = []; for (let k = -2; k <= 22; k++) st.push(A.sta0 + A.length * k / 20); A.ips().forEach(r => st.push(r.TS, r.SC, r.CS, r.ST)); A.vips().forEach(v => st.push(v.BVC, v.sta, v.EVC)); return st; };

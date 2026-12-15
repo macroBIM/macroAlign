@@ -2,7 +2,7 @@
  *  macroAlign — 도로 선형 계산 (평면 · 종단 · 편경사)
  *  Copyright (c) 2026 macroBIM
  *
- *  넣는 것  : 평면 IP 좌표와 IP 마다 반경 R · 크로소이드 A1 · A2,  종단 VIP(Station · 계획고 · 곡선길이),  편경사(Station · %)
+ *  넣는 것  : 평면 IP 좌표와 IP 마다 반경 R · 완화곡선(크로소이드 A1 · A2 | 난형 R2 · AE | 철도의 3차 포물선 X1),  종단 VIP(Station · 계획고 · 곡선길이),  편경사(Station · %)
  *  받는 것  : 선형 하나.  거기에 Station 을 물으면 좌표 · 방위각 · 계획고 · 종단경사 · 편경사를 돌려준다.
  *
  *      var AL = MacroAlign.build({ sta0: 0, ips: [...], vips: [...], sl: [...], sr: [...] });
@@ -13,8 +13,9 @@
  *  브라우저(<script> → window.MacroAlign) 와 Node(require) 양쪽에서 쓴다. 딸린 라이브러리는 없다.
  *
  *  계산 방법
- *    평면   : 요소(직선 · 크로소이드 · 원)를 차례로 잇는다. 요소 안에서 곡률은 길이를 따라 곧게 변한다(k0 → k1) —
- *             직선(0 → 0) · 원(1/R → 1/R) · 크로소이드(0 → 1/R) 가 한 식이다. 크로소이드의 좌표는 심프슨 적분(24 칸).
+ *    평면   : 요소(직선 · 크로소이드 · 원 · 난형 · 3차 포물선)를 차례로 잇는다. 요소 안에서 곡률은 길이를 따라 곧게 변한다(k0 → k1) —
+ *             직선(0 → 0) · 원(1/R → 1/R) · 크로소이드(0 → 1/R) · 난형(1/R → 1/R2) 이 한 식이다. 크로소이드 · 난형의 좌표는 심프슨 적분(24 칸).
+ *             3차 포물선(철도)만 식이 다르다 : 접선을 따라 잰 거리 x 에서 옆으로 y = x³ / (6·R·X1).
  *    종단   : VIP 사이는 직선 경사, VIP 에 곡선길이 L 이 있으면 포물선.
  *    편경사 : 왼쪽 · 오른쪽 따로, Station 사이를 곧게 잇는다.
  *  넣은 값이 서로 안 맞아도(겹치는 곡선 · 빈 칸 · 선형 밖의 Station) 멈추지 않는다 — 읽히는 값만 써서 이어 낸다.
@@ -26,7 +27,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.2.0';
 
   function num(v, d) { var x = parseFloat(String(v).replace(/,/g, '')); return isFinite(x) ? x : d; }   // 「1,234.5」 도 읽는다
   function hyp(a, b) { return Math.sqrt(a * a + b * b); }
@@ -34,9 +35,25 @@
   function rows(a) { return Array.isArray(a) ? a.filter(function (r) { return r && typeof r === 'object'; }) : []; }
 
   // ── 평면 ────────────────────────────────────────────────────────────────
-  //  요소 e = { type 'L'|'S'|'C', s0 시작 거리, L 길이, E · N 시작 좌표, h 시작 방향각(동에서 왼쪽으로, rad), k0 · k1 시작 · 끝 곡률(왼쪽 +) }
+  //  요소 e = { type 'L' 직선 | 'S' 크로소이드 | 'C' 원 | 'E' 난형 | 'P' 3차 포물선, s0 시작 거리, L 길이, E · N 시작 좌표, h 시작 방향각(동에서 왼쪽으로, rad), k0 · k1 시작 · 끝 곡률(왼쪽 +) }
+  //  'P' 에는 더 있다 : R 원의 반경 · X1 접선을 따라 잰 완화곡선 길이 · oE · oN · oh 직선과 만나는 점과 거기서의 진행 방향 · rev 원에서 직선으로 나가는 쪽이면 1
+  //
+  //  3차 포물선 — 직선과 만나는 점에서 접선을 따라 x 만큼 간 곳에서 옆으로 y = x³ / (6·R·X1).  x = X1 에서 원(R)과 접한다 (접선각 = atan(X1 / 2R))
+  //  곡선을 따라 잰 길이 l 은 급수의 첫 항까지 쓴다 : l = x + x⁵ / (40·R²·X1²)   (실무 식. 참 길이와의 차는 R 500 · X1 191 에서 3.5 mm)
+  function cubLen(x, R, X1) { return x + Math.pow(x, 5) / (40 * R * R * X1 * X1); }
+  function cubX(l, R, X1) {                                                                    // 위 식을 거꾸로 — 뉴턴법
+    var c = 1 / (40 * R * R * X1 * X1), x = l, i, x4;
+    for (i = 0; i < 12; i++) { x4 = x * x * x * x; x -= (x + c * x4 * x - l) / (1 + 5 * c * x4); }
+    return x;
+  }
+  function cubAt(e, t) {
+    var sg = (e.k0 + e.k1) < 0 ? -1 : 1, rv = e.rev ? 1 : 0, x = cubX(rv ? e.L - t : t, e.R, e.X1);
+    var y = sg * x * x * x / (6 * e.R * e.X1), sl = x * x / (2 * e.R * e.X1), th = Math.atan(sl), cu = Math.cos(e.oh), su = Math.sin(e.oh), d = rv ? -1 : 1;
+    return { E: e.oE + d * x * cu - y * su, N: e.oN + d * x * su + y * cu, h: e.oh + d * sg * th, k: sg * x / (e.R * e.X1) * Math.pow(1 + sl * sl, -1.5) };
+  }
   //  요소의 시작에서 t 만큼 간 점
   function elAt(e, t) {
+    if (e.type === 'P') return cubAt(e, t);
     var dk = e.k1 - e.k0, hh = e.h + e.k0 * t + (e.L > 0 ? dk * t * t / (2 * e.L) : 0), k = e.k0 + (e.L > 0 ? dk * t / e.L : 0), E, N;
     if (Math.abs(dk) < 1e-15) {
       if (Math.abs(e.k0) < 1e-12) { E = e.E + Math.cos(e.h) * t; N = e.N + Math.sin(e.h) * t; }                                 // 직선
@@ -66,7 +83,8 @@
     var en = a.axis === 'EN', P = [];
     rows(a.ips).forEach(function (r) {
       var x = num(r.x, NaN), y = num(r.y, NaN); if (!isFinite(x) || !isFinite(y)) return;
-      var p = { E: en ? x : y, N: en ? y : x, R: Math.abs(num(r.R, 0)), A1: Math.abs(num(r.A1, 0)), A2: Math.abs(num(r.A2, 0)) }, q = P[P.length - 1];
+      var p = { E: en ? x : y, N: en ? y : x, R: Math.abs(num(r.R, 0)), A1: Math.abs(num(r.A1, 0)), A2: Math.abs(num(r.A2, 0)), R2: Math.abs(num(r.R2, 0)), AE: Math.abs(num(r.AE, 0)),
+                X1: Math.abs(num(r.X1, 0)), M: Math.abs(num(r.M, 0)), V: Math.abs(num(r.V, 0)), Cmax: Math.abs(num(r.Cmax, 0)), Cd: num(r.Cd, 0) }, q = P[P.length - 1];
       if (!q || hyp(p.E - q.E, p.N - q.N) > 1e-6) P.push(p);                                   // 같은 점을 거듭 넣은 것은 하나로
     });
     if (P.length < 2) P = [{ E: 0, N: 0, R: 0, A1: 0, A2: 0 }, { E: 100, N: 0, R: 0, A1: 0, A2: 0 }];   // 좌표가 모자라면 곧은 100 m 로 둔다
@@ -77,19 +95,58 @@
       var e = { type: type, s0: s, L: L, E: cE, N: cN, h: h, k0: k0, k1: k1 }, q = elAt(e, L);
       els.push(e); cE = q.E; cN = q.N; h = q.h; s += L;
     };
+    //  3차 포물선 요소 — rev 0 : 직선에서 원으로 (지금 자리가 직선과 만나는 점),  rev 1 : 원에서 직선으로 (지금 자리가 원과 만나는 점)
+    var pushP = function (R, X1, sg, rev) {
+      var tau = Math.atan(X1 / (2 * R)), kc = sg / R * Math.pow(Math.cos(tau), 3), L = cubLen(X1, R, X1), yc = sg * X1 * X1 / (6 * R);
+      var e = { type: 'P', s0: s, L: L, E: cE, N: cN, h: h, k0: rev ? kc : 0, k1: rev ? 0 : kc, R: R, X1: X1, rev: rev ? 1 : 0, oE: cE, oN: cN, oh: h };
+      if (rev) { e.oh = h + sg * tau; e.oE = cE + X1 * Math.cos(e.oh) + yc * Math.sin(e.oh); e.oN = cN + X1 * Math.sin(e.oh) - yc * Math.cos(e.oh); }
+      var q = cubAt(e, L); els.push(e); cE = q.E; cN = q.N; h = q.h; s += L;
+    };
     for (var i = 1; i < P.length; i++) {
       var din = Math.atan2(P[i].N - P[i - 1].N, P[i].E - P[i - 1].E), cd = Math.cos(din), sd = Math.sin(din);
       if (i === P.length - 1) { push('L', (P[i].E - cE) * cd + (P[i].N - cN) * sd, 0, 0); break; }
       var D = wrapPi(Math.atan2(P[i + 1].N - P[i].N, P[i + 1].E - P[i].E) - din), sg = D < 0 ? -1 : 1, aD = Math.abs(D), R = P[i].R;
       var inf = { name: P[i].name, D: D, R: R, L1: 0, L2: 0, Lc: 0, T1: 0, T2: 0, cut: false, over: false };
-      if (R > 0 && aD > 1e-7 && aD < Math.PI - 0.02) {
+      var R2 = P[i].R2, AE = P[i].AE;
+      if (R > 0 && R2 > 0 && AE > 0 && Math.abs(1 / R - 1 / R2) > 1e-12 && aD > 1e-7 && aD < Math.PI - 0.02) {
+        //  난형 — 이 IP 는 요소 하나다 : 반경 R 에서 R2 로 가는 크로소이드 (길이 = AE²·|1/R − 1/R2|). 앞뒤의 원곡선은 저마다 제 IP 로 넣는다.
+        //  IP 는 이 요소의 시작 접선과 끝 접선이 만나는 점이어야 한다 — 그러면 IP 꺾은선의 교각 = 난형이 도는 각이다.
+        //  둘이 다르면 입력이 안 맞는 것이다. 남는 각을 원곡선으로 채워 넣지 않는다 — 끝을 나가는 꺾은선에 접하게 놓고(시작 쪽이 꺾인다) mis 로 알린다.
+        //  끝의 자리는 「난형 + 남는 각만큼의 R2 원호」의 접선길이로 잡는다 (각이 맞으면 난형 자체의 접선길이와 같다).
+        var LE = AE * AE * Math.abs(1 / R - 1 / R2), thE = LE * (1 / R + 1 / R2) / 2, del = aD - thE;
+        var f0 = elAt({ E: 0, N: 0, h: 0, k0: 1 / R, k1: 1 / R2, L: LE }, LE), dout = din + D, hA = dout - sg * thE;
+        var TE = (f0.N + R2 * (Math.cos(thE) - Math.cos(thE + del))) / Math.sin(aD);
+        var qe = elAt({ E: 0, N: 0, h: hA, k0: sg / R, k1: sg / R2, L: LE }, LE);
+        var aE = P[i].E + TE * Math.cos(dout) - qe.E, aN = P[i].N + TE * Math.sin(dout) - qe.N;   // 난형의 시작점
+        inf.egg = true; inf.R2 = R2; inf.AE = AE; inf.LE = LE; inf.dA = sg * del; inf.mis = Math.abs(del) > 5e-5;   // 5e-5 rad ≈ 10 초
+        inf.skipA = P[i].A1 > 0 || P[i].A2 > 0;                                                // A1 · A2 를 같이 넣은 난형은 풀지 않는다 — 난형 요소만 놓는다
+        inf.T1 = (P[i].E - aE) * cd + (P[i].N - aN) * sd; inf.T2 = TE;
+        if ((aE - cE) * cd + (aN - cN) * sd < -1e-4) inf.over = true;                          // 앞 곡선과 겹친다 — 지금 자리에서 바로 잇는다
+        else { var gx = aE - cE, gy = aN - cN, gd = hyp(gx, gy); if (gd > 1e-4) { h = Math.atan2(gy, gx); push('L', gd, 0, 0); } h = hA; }   // 0.1 mm 안 되는 틈은 반올림이다 — 잇지 않는다
+        inf.TS = inf.SC = s; push('E', LE, sg / R, sg / R2); inf.CS = inf.ST = s;
+      } else if (R > 0 && aD > 1e-7 && aD < Math.PI - 0.02 && (P[i].X1 > 0 || (P[i].M > 0 && P[i].V > 0))) {
+        //  3차 포물선 (철도) — 직선 · 포물선 · 원 · 포물선 · 직선.  X1 = 접선을 따라 잰 완화곡선 길이
+        //  X1 을 안 넣었으면 캔트에서 잡는다 : C = 11.8·V²/R − Cd (mm. Cmax 를 넣었으면 그보다 크지 않게),  X1 = M × C
+        //  원은 포물선의 끝(x = X1)에 접하게 놓는다 — 원의 중심은 접선에서 X1²/6R + R·cos τ, 시점에서 X1 − R·sin τ  (τ = atan(X1/2R))
+        var X1 = P[i].X1, cant = 0;
+        if (!(X1 > 0)) { cant = 11.8 * P[i].V * P[i].V / R - P[i].Cd; if (P[i].Cmax > 0 && cant > P[i].Cmax) cant = P[i].Cmax; X1 = P[i].M * cant / 1000; }
+        inf.cubic = true; inf.cant = cant; inf.skipA = P[i].A1 > 0 || P[i].A2 > 0;
+        if (!(X1 > 1e-6)) X1 = 0;
+        var xm = 2 * R * Math.tan(aD / 2); if (X1 > xm) { X1 = xm; inf.cut = true; }             // 완화곡선 둘이 교각보다 많이 돌면 줄여서 넣는다
+        var tau = Math.atan(X1 / (2 * R)), TP = (X1 - R * Math.sin(tau)) + (X1 * X1 / (6 * R) + R * Math.cos(tau)) * Math.tan(aD / 2);
+        inf.X1 = X1; inf.T1 = inf.T2 = TP; inf.L1 = inf.L2 = X1 > 0 ? cubLen(X1, R, X1) : 0; inf.Lc = R * Math.max(0, aD - 2 * tau);
+        var leadP = (P[i].E - TP * cd - cE) * cd + (P[i].N - TP * sd - cN) * sd;
+        if (leadP < -1e-4) inf.over = true;                                                    // 앞 곡선과 겹친다 — 직선 없이 바로 잇는다
+        push('L', leadP, 0, 0);
+        inf.TS = s; if (X1 > 0) pushP(R, X1, sg, 0); inf.SC = s; push('C', inf.Lc, sg / R, sg / R); inf.CS = s; if (X1 > 0) pushP(R, X1, sg, 1); inf.ST = s;
+      } else if (R > 0 && aD > 1e-7 && aD < Math.PI - 0.02) {
         var L1 = P[i].A1 * P[i].A1 / R, L2 = P[i].A2 * P[i].A2 / R, t1 = L1 / (2 * R), t2 = L2 / (2 * R);
         if (t1 + t2 > aD) { var f = aD / (t1 + t2); L1 *= f; L2 *= f; t1 *= f; t2 *= f; inf.cut = true; }   // 크로소이드가 교각보다 길면 줄여서 넣는다
         var c1 = spiralPK(R, L1), c2 = spiralPK(R, L2), sn = Math.sin(aD), cs = Math.cos(aD);
         inf.T1 = c1.k + ((R + c2.p) - (R + c1.p) * cs) / sn; inf.T2 = c2.k + ((R + c1.p) - (R + c2.p) * cs) / sn;
         inf.L1 = L1; inf.L2 = L2; inf.Lc = R * (aD - t1 - t2);
         var lead = (P[i].E - inf.T1 * cd - cE) * cd + (P[i].N - inf.T1 * sd - cN) * sd;
-        if (lead < -1e-6) inf.over = true;                                                     // 앞 곡선과 겹친다 — 직선 없이 바로 잇는다
+        if (lead < -1e-4) inf.over = true;                                                     // 앞 곡선과 겹친다 — 직선 없이 바로 잇는다
         push('L', lead, 0, 0);
         inf.TS = s; push('S', L1, 0, sg / R); inf.SC = s; push('C', inf.Lc, sg / R, sg / R); inf.CS = s; push('S', L2, sg / R, 0); inf.ST = s;
         if (inf.Lc <= 1e-9 && L1 <= 1e-9 && L2 <= 1e-9) h += D;
@@ -169,10 +226,15 @@
     //  IP 마다의 곡선 제원 — 측점은 Station 으로
     //    IA 교각(도, 왼쪽 +)  R  A1 · A2  L1 · L2 크로소이드 길이  Lc 원곡선 길이  T1 · T2 접선길이  TS · SC · CS · ST 주요점 Station
     //    cut  크로소이드가 교각보다 길어 줄여 넣었다      over  앞 곡선과 겹쳐서 직선 없이 이었다
+    //    egg  난형 IP 다 — R2 · AE · LE(난형 길이). TS = SC = 난형 시점, CS = ST = 난형 종점.  dIA = IP 꺾은선의 교각 − 난형이 도는 각 (도)
+    //    mismatch  그 둘이 10 초 넘게 다르다 (입력이 안 맞는다 — 시작 쪽에서 방향이 꺾인다)      ignoredA  난형 · 3차 포물선 IP 에 같이 넣은 A1 · A2 는 쓰지 않았다
+    //    cubic  3차 포물선 IP 다 — X1 접선을 따라 잰 완화곡선 길이 · L1 = L2 곡선을 따라 잰 길이 · cant 캔트(mm, M · V 로 잡았을 때).  TS · SC · CS · ST = SP · PC · CP · PS
     AL.ips = function () {
       return pl.rep.map(function (r) {
-        return { name: r.name, IA: r.D * 180 / Math.PI, R: r.R, A1: Math.sqrt(r.L1 * r.R), A2: Math.sqrt(r.L2 * r.R), L1: r.L1, L2: r.L2, Lc: r.Lc, T1: r.T1, T2: r.T2,
-                 TS: sta0 + r.TS, SC: sta0 + r.SC, CS: sta0 + r.CS, ST: sta0 + r.ST, cut: !!r.cut, over: !!r.over };
+        return { name: r.name, IA: r.D * 180 / Math.PI, R: r.R, A1: r.cubic ? 0 : Math.sqrt(r.L1 * r.R), A2: r.cubic ? 0 : Math.sqrt(r.L2 * r.R), L1: r.L1, L2: r.L2, Lc: r.Lc, T1: r.T1, T2: r.T2,
+                 TS: sta0 + r.TS, SC: sta0 + r.SC, CS: sta0 + r.CS, ST: sta0 + r.ST, cut: !!r.cut, over: !!r.over,
+                 egg: !!r.egg, R2: r.R2 || 0, AE: r.AE || 0, LE: r.LE || 0, dIA: (r.dA || 0) * 180 / Math.PI, mismatch: !!r.mis, ignoredA: !!r.skipA,
+                 cubic: !!r.cubic, X1: r.X1 || 0, cant: r.cant || 0 };
       });
     };
     //  VIP 마다 — g1 · g2 들어오는 · 나가는 경사(비율)  L 곡선길이  BVC · EVC Station
@@ -180,7 +242,10 @@
     //  요소표 — 숫자만 든 객체. JSON 으로 다른 프로그램(서버)에 넘기고, 받은 쪽은 fromElements() 로 「읽기」만 하면 된다
     AL.elements = function () {
       return { v: VERSION, axis: AL.axis, sta0: sta0,
-               plan: { len: pl.len, eE: pl.eE, eN: pl.eN, eh: pl.eh, els: pl.els.map(function (e) { return { type: e.type, s0: e.s0, L: e.L, E: e.E, N: e.N, h: e.h, k0: e.k0, k1: e.k1 }; }), rep: pl.rep },
+               plan: { len: pl.len, eE: pl.eE, eN: pl.eN, eh: pl.eh, els: pl.els.map(function (e) {
+                 var o = { type: e.type, s0: e.s0, L: e.L, E: e.E, N: e.N, h: e.h, k0: e.k0, k1: e.k1 };
+                 if (e.type === 'P') { o.R = e.R; o.X1 = e.X1; o.rev = e.rev; o.oE = e.oE; o.oN = e.oN; o.oh = e.oh; }
+                 return o; }), rep: pl.rep },
                prof: { V: pf.V, g: pf.g }, sl: d.sl, sr: d.sr };
     };
     return AL;
@@ -190,6 +255,8 @@
   //    axis  'NE' (X=북 · Y=동 — 측량 좌표, 기본)  또는  'EN' (X=동 · Y=북 — 수학 좌표)
   //    sta0  첫 점(BP)의 Station (m)
   //    ips   [{ x, y, R, A1, A2 }]   첫 줄 = BP, 끝 줄 = EP, 사이 = IP. R · A1 · A2 는 IP 에만 쓴다 (비우면 0)
+  //          [{ x, y, R, R2, AE }]   난형 IP — 반경 R 에서 R2 로 가는 크로소이드 하나 (매개변수 AE). 앞뒤 원곡선은 따로 IP 로 넣는다
+  //          [{ x, y, R, X1 }]       3차 포물선 IP (철도) — X1 = 접선을 따라 잰 완화곡선 길이.  X1 대신 { M, V [, Cmax, Cd] } 를 넣으면 캔트에서 잡는다
   //    vips  [{ sta, el, L }]        L = 종단곡선 길이 (비우면 꺾인 채). 첫 · 끝 VIP 의 L 은 쓰지 않는다
   //    sl · sr  [{ sta, pct }]       왼쪽 · 오른쪽 편경사 (%). 중심에서 바깥으로 오르면 +
   function build(input) {
