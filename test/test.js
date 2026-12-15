@@ -137,6 +137,68 @@ for (const [L1, L2, e0, e1, e2] of [[80, 160, 50, 41, 49], [200, 60, 10, 22, 15]
   same(mk({ L1: 120, L2: 120 }), 'L1 = L2 = 120 이 L 240 과 다르다'); same(mk({ L1: 120 }), 'L1 만 넣은 것(다른 쪽도 같은 값)이 L 240 과 다르다');
   const h = mk({ L: 240, L1: 80 }).vips()[1]; ok(h.L1 === 80 && h.L2 === 160 && h.BVC === 320 && h.EVC === 560, 'L 240 · L1 80 → L2 160'); }
 
+// ── 한 IP 에 요소 여럿 : 크로소이드 A1 – 원 R – 난형 – 원 R2 – 크로소이드 A2.  IP = 첫 접선과 끝 접선이 만나는 점
+for (const [R1, R2, AE, A1, A2, a, b, sg] of [[400, 150, 180, 160, 90, 120, 90, 1], [160, 600, 140, 80, 200, 60, 150, -1], [500, 250, 0, 0, 0, 180, 140, 1], [300, 700, 0, 120, 0, 90, 200, -1]]) {
+  const N = 200000, run = (p, L, k0, k1) => { let E = p.E, Nn = p.N, st = L / N; if (L > 0) for (let i = 0; i < N; i++) { const t = (i + 0.5) * st, h = p.h + sg * (k0 * t + (k1 - k0) * t * t / (2 * L)); E += Math.cos(h) * st; Nn += Math.sin(h) * st; } return { E, N: Nn, h: p.h + sg * L * (k0 + k1) / 2 }; };
+  const LE = AE * AE * Math.abs(1 / R1 - 1 / R2), La = A1 * A1 / R1, Lb = A2 * A2 / R2, p0 = { E: 10, N: 20, h: -0.4 }, pe = [[La, 0, 1 / R1], [a, 1 / R1, 1 / R1], [LE, 1 / R1, 1 / R2], [b, 1 / R2, 1 / R2], [Lb, 1 / R2, 0]].reduce((p, c) => run(p, c[0], c[1], c[2]), p0);
+  const t = ((pe.E - p0.E) * Math.sin(pe.h) - (pe.N - p0.N) * Math.cos(pe.h)) / (Math.cos(p0.h) * Math.sin(pe.h) - Math.sin(p0.h) * Math.cos(pe.h)), ip = { x: p0.E + t * Math.cos(p0.h), y: p0.N + t * Math.sin(p0.h) }, tail = 70, lead = 50, tot = lead + La + a + LE + b + Lb + tail;
+  const mk = o => MA.build({ axis: 'EN', ips: [{ x: p0.E - lead * Math.cos(p0.h), y: p0.N - lead * Math.sin(p0.h) }, Object.assign({ R: R1, R2: R2, AE: AE, A1: A1, A2: A2 }, ip, o), { x: pe.E + tail * Math.cos(pe.h), y: pe.N + tail * Math.sin(pe.h) }] });
+  const tag = '한 IP ' + (A1 ? 'A1 ' : '') + 'R ' + R1 + (AE ? ' 난형 ' : ' ') + 'R ' + R2 + (A2 ? ' A2' : '');
+  for (const [o, nm] of [[{ Lc: a }, 'Lc 만'], [{ Lc2: b }, 'Lc2 만'], [{ Lc: a, Lc2: b }, '둘 다']]) {
+    const A = mk(o), r = A.ips()[0], e = A.at(A.end);
+    ok(!r.mismatch && !r.over && Math.abs(r.Lc - a) < 2e-5 && Math.abs(r.Lc2 - b) < 2e-5 && Math.abs(A.length - tot) < 1e-4, tag + ' (' + nm + ') : 원곡선 길이 ' + r.Lc + ' · ' + r.Lc2 + ' ↔ ' + a + ' · ' + b);
+    ok(Math.hypot(e.E - (pe.E + tail * Math.cos(pe.h)), e.N - (pe.N + tail * Math.sin(pe.h))) < 5e-5 && Math.abs(r.T1 - t) < 5e-5, tag + ' (' + nm + ') : 끝이 EP 에 안 닿는다');
+    ok(r.compound && r.egg === (AE > 0) && Math.abs(r.A1 - A1) < 1e-9 && Math.abs(r.A2 - A2) < 1e-9 && Math.abs(r.ES - r.SC - a) < 2e-5 && Math.abs(r.EE - r.ES - LE) < 1e-9, tag + ' (' + nm + ') : 제원');
+  }
+  const B = mk({ Lc: a, Lc2: b * 0.8 }), rb = B.ips()[0]; ok(rb.mismatch && Math.abs(rb.Lc2 - b * 0.8) < 1e-12 && B.plan.els.filter(q => q.type === 'C').length === 2, tag + ' : 안 맞는 입력 (Lc · Lc2 를 다 줬는데 각이 모자란다) 을 알리지 않거나 원호를 더 넣었다');
+  if (!AE && !A1 && !A2) { const D1 = a / R1, D2 = b / R2, D = D1 + D2, r = mk({ Lc: a }).ips()[0];   // 교과서의 복합곡선 접선길이
+    ok(Math.abs(r.T1 - (R2 - R1 * Math.cos(D) + (R1 - R2) * Math.cos(D2)) / Math.sin(D)) < 1e-9 && Math.abs(r.T2 - (R1 - R2 * Math.cos(D) - (R1 - R2) * Math.cos(D1)) / Math.sin(D)) < 1e-9, tag + ' : 복합곡선의 접선길이가 교과서 식과 다르다'); }
+}
+
+// ── 철도 공통값(rail) · 캔트
+{ const ips = [{ x: 0, y: 0 }, { x: 1500, y: 0, R: 500 }, { x: 2500, y: 1200, R: 3000 }, { x: 4000, y: 1300, R: 400, A1: 150, A2: 150 }, { x: 5000, y: 2500 }];
+  const A = MA.build({ axis: 'EN', rail: { M: 1000, V: 90, Rmax: 2000 }, ips }), r = A.ips();
+  ok(r[0].cubic && Math.abs(r[0].X1 - 191.16) < 1e-9 && !r[1].cubic && r[1].noTrans && r[1].Lc > 0 && !r[2].cubic && Math.abs(r[2].A1 - 150) < 1e-9, 'rail 공통값 : R 만 있는 IP 는 3차 포물선, Rmax 를 넘으면 원곡선만, A1 · A2 가 있으면 크로소이드');
+  const c = s => A.at(s).cant, mid = A.at(r[0].TS + r[0].L1 / 2), x = Math.hypot(mid.E - A.at(r[0].TS).E, mid.N - A.at(r[0].TS).N);
+  ok(c(r[0].TS - 1) === 0 && Math.abs(c(r[0].SC + 1) - 191.16) < 1e-9 && Math.abs(c((r[0].SC + r[0].CS) / 2) - 191.16) < 1e-9 && c(r[0].ST + 1) === 0 && Math.abs(c(r[0].SC - 1e-9) - 191.16) < 1e-6 && Math.abs(c(r[0].CS + 1e-9) - 191.16) < 1e-6, '캔트 : 원곡선에서 C, 직선에서 0');
+  ok(Math.abs(mid.cant - 191.16 * (mid.E - A.at(r[0].TS).E) / 191.16) < 1e-9 && x > 0, '캔트 : 완화곡선 안에서 x 에 비례하지 않는다');
+  const B = MA.build({ axis: 'EN', rail: { M: 600, V: 90, coef: 8, Cmax: 100, Cd: 20 }, ips: [ips[0], { x: 1500, y: 0, R: 500 }, { x: 2500, y: 1200, R: 800, V: 120, Cmax: 0, Cd: 0, M: 1000 }, ips[4]] }).ips();
+  ok(Math.abs(B[0].cant - 100) < 1e-9 && Math.abs(B[0].X1 - 60) < 1e-9 && Math.abs(B[1].cant - 144) < 1e-9 && Math.abs(B[1].X1 - 144) < 1e-9, 'rail : coef · Cmax · Cd 와 IP 에 따로 넣은 값 (' + B[0].cant + ' · ' + B[1].cant + ')');
+  const C = MA.build({ axis: 'EN', ips: [ips[0], { x: 1500, y: 0, R: 500, X1: 120, M: 800 }, ips[4]] }).ips()[0]; ok(Math.abs(C.cant - 150) < 1e-9, 'X1 을 바로 넣고 M 이 있으면 캔트 = X1 / M'); }
+
+// ── 좌표 → Station (수선의 발) · 거리와 각으로 찾는 점
+cases.concat([{ name: '3차 포물선 · 난형', a: { axis: 'NE', sta0: 300, ips: [{ x: 0, y: 0 }, { x: 600, y: 0, R: 500, M: 1000, V: 90 }, { x: 1100, y: 500, R: 400 }, { x: 1900, y: 400, R: 300, A1: 120, A2: 100 }, { x: 2300, y: 900 }], vips: [{ sta: 300, el: 10 }, { sta: 900, el: 25, L1: 100, L2: 180 }, { sta: 2400, el: 5 }], sl: [{ sta: 300, pct: -2 }, { sta: 1500, pct: 5 }], sr: [{ sta: 300, pct: -2 }, { sta: 1500, pct: -5 }] } }]).forEach(c => {
+  if (!c.a.ips) return; const A = MA.build(c.a); if (A.ips().some(r => r.over || !(r.R > 0))) return;     // 겹친 선형 · 꺾인 선형은 수선의 발이 하나로 정해지지 않는다
+  let ms = 0, mo = 0, me = 0, bad = 0, mq = 0;
+  for (let k = 0; k <= 60; k++) for (const o of [-12, 0, 4.5, 30]) { const s = A.sta0 + A.length * (k / 60 * 1.1 - 0.05), p = A.point(s, o), f = A.locate(p.X, p.Y); if (!f.found) bad++; ms = Math.max(ms, Math.abs(f.sta - s)); mo = Math.max(mo, Math.abs(f.offset - o)); me = Math.max(me, Math.abs(f.el - p.el));
+    for (const ang of [60, 115]) { const q = A.polar(s, o || 7, ang), g = A.locate(q.X, q.Y, ang), h = A.locate(q.X, q.Y); mq = Math.max(mq, Math.abs(g.sta - s), Math.abs(Math.abs(g.offset) - Math.abs(o || 7)), Math.abs(q.sta - h.sta), Math.abs(q.el - h.el)); } }
+  ok(!bad && ms < 1e-7 && mo < 1e-7 && me < 1e-8, c.name + ' : 옆으로 뗀 점에서 Station 을 되찾지 못한다 (Station ' + E(ms) + ' · 거리 ' + E(mo) + ' · 높이 ' + E(me) + ')');
+  ok(mq < 1e-6, c.name + ' : 각을 주고 찾은 Station 이 다르다 (' + E(mq) + ')'); });
+
+// ── 측점 단절 · 지반고
+{ const base = { axis: 'EN', sta0: 500, ips: [{ x: 0, y: 0 }, { x: 600, y: 0, R: 300, A1: 150, A2: 150 }, { x: 900, y: 700 }], vips: [{ sta: 500, el: 10 }, { sta: 900, el: 22, L: 200 }, { sta: 1700, el: 14 }], sl: [{ sta: 500, pct: -2 }, { sta: 900, pct: 6 }, { sta: 1600, pct: 3 }], sr: [{ sta: 500, pct: -2 }, { sta: 900, pct: -6 }], gls: [{ sta: 500, el: 5 }, { sta: 1000, el: 9 }, { sta: 1500, el: 4 }] };
+  const A = MA.build(base), g = A.at(750);
+  ok(Math.abs(g.gl - 7) < 1e-12 && A.at(100).gl === 5 && A.at(9000).gl === 4 && MA.build({}).at(0).gl === null && g.seg === 0 && g.dist === 250, '지반고 · dist');
+  for (const [back, ahead, nm] of [[1020, 1000, '겹침'], [1020, 1100, '건너뜀']]) {
+    const sh = ahead - back, mv = s => s > back ? s + sh : s, B = MA.build(Object.assign({}, base, { eqs: [{ back, ahead }], vips: base.vips.map(v => ({ sta: mv(v.sta), el: v.el, L: v.L })), sl: base.sl.map(v => ({ sta: mv(v.sta), pct: v.pct })), sr: base.sr, gls: base.gls.map(v => ({ sta: mv(v.sta), el: v.el })) }));
+    let mx = 0; for (let d = 0; d <= A.length; d += 13.7) { const s = A.sta0 + d, p = A.at(s), q = d > 520 ? B.at(s + sh, 1) : B.at(s, 0); mx = Math.max(mx, Math.abs(p.X - q.X), Math.abs(p.Y - q.Y), Math.abs(p.el - q.el), Math.abs(p.g - q.g), Math.abs(p.sl - q.sl), Math.abs(p.gl - q.gl), Math.abs(p.dist - q.dist)); }
+    ok(mx < 1e-9, '측점 단절(' + nm + ') : 같은 자리의 값이 단절 없는 선형과 다르다 (' + E(mx) + ')');
+    const br = B.breaks()[0], t = B.table(980, ahead + 40, 20).map(p => p.sta + ':' + p.seg).join(' ');
+    ok(br.back === back && br.ahead === ahead && br.dist === 520 && Math.abs(B.end - (A.end + sh)) < 1e-9 && Math.abs(B.ips()[0].ST - (A.ips()[0].ST + sh)) < 1e-9 && B.vips()[2].sta === 1700 + sh && Math.abs(B.vips()[1].EVC - 1000) < 1e-9, '측점 단절(' + nm + ') : 끝 Station · 곡선 종점 · VIP');
+    ok(t === (sh < 0 ? '980:0 1000:0 1020:0 1000:1 1020:1 1040:1' : '980:0 1000:0 1020:0 1100:1 1120:1 1140:1'), '측점 단절(' + nm + ') : 표의 Station ' + t);
+    ok(sh < 0 ? (B.at(1010).dist === 510 && B.at(1010, 1).dist === 530) : (B.at(1050).dist === 520 && B.at(1050).seg === 1), '측점 단절(' + nm + ') : 겹치는 · 없는 Station 읽기');
+    const C = MA.fromElements(JSON.parse(JSON.stringify(B.elements()))); let my = 0; B.table().forEach(p => { const q = C.at(p.sta, p.seg); my = Math.max(my, Math.abs(p.X - q.X), Math.abs(p.el - q.el), Math.abs(p.gl - q.gl)); });
+    ok(my === 0 && C.breaks()[0].ahead === ahead, '측점 단절(' + nm + ') : 요소표로 읽은 값이 다르다');
+    const f = B.locate(B.at(1200 + sh, 1).X, B.at(1200 + sh, 1).Y); ok(Math.abs(f.sta - (1200 + sh)) < 1e-7 && f.seg === 1, '측점 단절(' + nm + ') : 좌표에서 찾은 Station'); } }
+
+// ── 여러 선형 : 기준 선형과 나란한 딸린 선형 (오른쪽 6 m) — 높이를 기준 선형에서 받는다
+{ const main = MA.build({ axis: 'EN', sta0: 0, ips: [{ x: 0, y: 0 }, { x: 800, y: 0, R: 400, A1: 150, A2: 150 }, { x: 1200, y: 700 }], vips: [{ sta: 0, el: 30 }, { sta: 700, el: 44, L: 300 }, { sta: 1700, el: 38 }], sl: [{ sta: 0, pct: -2 }, { sta: 700, pct: -5 }], sr: [{ sta: 0, pct: -2 }, { sta: 700, pct: 5 }] });
+  const rp = [0, 300, 500, 650, 800, 1000, 1500].map(s => main.point(s, 6)), ramp = MA.build({ axis: 'EN', sta0: 1000, ips: [{ x: rp[0].X, y: rp[0].Y }, { x: rp[2].X, y: rp[2].Y }], vips: [{ sta: 1000, el: 0 }, { sta: 1500, el: 5 }], sl: [{ sta: 1000, pct: -3 }], sr: [{ sta: 1000, pct: -4 }] });
+  const W = MA.onRef(main, ramp, 'ref'), V = MA.onRef(main, ramp, 'refEl'), U = MA.onRef(main, ramp, 'sub'); let mx = 0;
+  for (const s of [1000, 1123.4, 1300, 1499]) for (const o of [-2, 0, 3]) { const d = s - 1000, p = W.point(s, o), q = V.point(s, o), u = U.point(s, o), c = main.at(d);
+    mx = Math.max(mx, Math.abs(p.el - main.point(d, 6 + o).el), Math.abs(p.refSta - d), Math.abs(p.refOffset - (6 + o)), Math.abs(q.el - (main.point(d, 6).el + (o < 0 ? 0.03 * o : -0.04 * o))), Math.abs(u.el - ramp.point(s, o).el), Math.abs(W.at(s).el - main.point(d, 6).el)); }
+  ok(mx < 1e-7, '여러 선형 : 딸린 선형의 높이 (' + E(mx) + ')'); }
+
 // ── 기준값
 const stasOf = A => { const st = []; for (let k = -2; k <= 22; k++) st.push(A.sta0 + A.length * k / 20); A.ips().forEach(r => st.push(r.TS, r.SC, r.CS, r.ST)); A.vips().forEach(v => st.push(v.BVC, v.sta, v.EVC)); return st; };
 const file = path.join(__dirname, 'expected.json');

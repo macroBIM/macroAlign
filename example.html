@@ -84,14 +84,14 @@
     var input;
     try { input = (new Function('return (' + $('inp').value + ')'))(); } catch (e) { $('msg').textContent = '입력을 읽지 못했다 — ' + e.message; return; }   // JSON 이든 자바스크립트 객체 표기든 읽는다
     var AL = MacroAlign.build(input), ips = AL.ips(), note = [];
-    ips.forEach(function (r) { if (r.cut) note.push(r.name + ' : 완화곡선이 교각보다 길어 줄여 넣었다'); if (r.mismatch) note.push(r.name + ' : 난형이 도는 각과 교각이 ' + f(r.dIA, 4) + '° 다르다 — 시작 쪽에서 꺾인다'); if (r.ignoredA) note.push(r.name + ' : A1 · A2 는 쓰지 않았다'); if (r.over) note.push(r.name + ' : 앞 곡선과 겹친다 — 끝이 EP 에 닿지 않는다'); });
+    ips.forEach(function (r) { if (r.cut) note.push(r.name + ' : 완화곡선이 교각보다 길어 줄여 넣었다'); if (r.mismatch) note.push(r.name + ' : 요소들이 도는 각과 교각이 ' + f(r.dIA, 4) + '° 다르다 — 시작 쪽에서 꺾인다'); if (r.ignoredA) note.push(r.name + ' : A1 · A2 는 쓰지 않았다'); if (r.over) note.push(r.name + ' : 앞 곡선과 겹친다 — 끝이 EP 에 닿지 않는다'); });
     $('msg').textContent = note.join(' · ');
     drawPlan(AL);
-    $('ips').innerHTML = table(['IP', '종류', 'IA (°)', 'R', 'A1', 'A2', 'L1', 'Lc', 'L2', 'T1', 'T2', 'TS', 'SC', 'CS', 'ST'], ips.map(function (r) { return [r.name, r.egg ? '난형 → R ' + f(r.R2, 1) + ' (AE ' + f(r.AE, 1) + ' · 길이 ' + f(r.LE) + ')' : r.cubic ? '3차 포물선 X1 ' + f(r.X1) : r.R > 0 ? (r.L1 > 0 || r.L2 > 0 ? '크로소이드' : '원곡선') : '꺾임', f(r.IA, 4), f(r.R, 1), f(r.A1, 1), f(r.A2, 1), f(r.L1), f(r.Lc), f(r.L2), f(r.T1), f(r.T2), S(r.TS, 3), S(r.SC, 3), S(r.CS, 3), S(r.ST, 3)]; }));
+    $('ips').innerHTML = table(['IP', '종류', 'IA (°)', 'R', 'A1', 'A2', 'L1', 'Lc', 'L2', 'T1', 'T2', 'TS', 'SC', 'CS', 'ST'], ips.map(function (r) { return [r.name, r.egg ? '난형 → R ' + f(r.R2, 1) + ' (AE ' + f(r.AE, 1) + ' · 길이 ' + f(r.LE) + (r.Lc2 ? ' · R2 원 ' + f(r.Lc2) : '') + ')' : r.compound ? '복합곡선 → R ' + f(r.R2, 1) + ' (' + f(r.Lc2) + ')' : r.cubic ? '3차 포물선 X1 ' + f(r.X1) : r.R > 0 ? (r.L1 > 0 || r.L2 > 0 ? '크로소이드' : '원곡선') : '꺾임', f(r.IA, 4), f(r.R, 1), f(r.A1, 1), f(r.A2, 1), f(r.L1), f(r.Lc), f(r.L2), f(r.T1), f(r.T2), S(r.TS, 3), S(r.SC, 3), S(r.CS, 3), S(r.ST, 3)]; }));
     $('vips').innerHTML = table(['VIP', 'Station', '계획고', 'L', 'g1 (%)', 'g2 (%)', 'BVC', 'EVC'], AL.vips().map(function (v) { return [v.name, S(v.sta, 3), f(v.el), f(v.L, 1), v.g1 == null ? '' : f(v.g1 * 100, 4), v.g2 == null ? '' : f(v.g2 * 100, 4), S(v.BVC, 3), S(v.EVC, 3)]; }));
     $('tab').innerHTML = table(['Station', 'X', 'Y', '방위각 (°)', 'R', '계획고', '종단경사 (%)', '편경사 좌 (%)', '편경사 우 (%)'], AL.table(AL.sta0, AL.end, $('step').value).map(function (p) { return [S(p.sta, 3), f(p.X), f(p.Y), f(p.az, 5), p.R ? f(p.R, 1) : '∞', f(p.el), f(p.g * 100, 4), f(p.sl * 100, 3), f(p.sr * 100, 3)]; }));
   }
-  $('inp').value = JSON.stringify(SAMPLE, null, 1).replace(/\{\n\s+"(x|sta)"/g, '{ "$1"').replace(/,\n\s+"(y|R|A1|A2|R2|AE|X1|M|V|el|L|pct)"/g, ', "$1"').replace(/(\d|")\n\s+\}/g, '$1 }');
+  $('inp').value = JSON.stringify(SAMPLE, null, 1).replace(/\{\n\s+"(x|sta)"/g, '{ "$1"').replace(/,\n\s+"(y|R|A1|A2|R2|AE|Lc|Lc2|X1|X2|M|V|el|L|L1|L2|pct)"/g, ', "$1"').replace(/(\d|")\n\s+\}/g, '$1 }');
   $('inp').addEventListener('input', run); $('step').addEventListener('input', run);
   run();
 })();
