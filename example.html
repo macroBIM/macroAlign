@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>macroAlign — 예제</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #1c2430; --sub: #5d6b7c; --line: #d9dee5; --acc: #1f6feb; --warn: #b45309; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 20px; margin: 0 0 2px; } h2 { font-size: 14px; margin: 0 0 8px; }
+  p.sub { margin: 0 0 16px; color: var(--sub); }
+  .grid { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 16px; align-items: start; }
+  .grid > div { min-width: 0; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+  textarea { width: 100%; height: 420px; font: 12.5px/1.45 ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; color: var(--ink); background: #fbfcfd; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; color: var(--sub); }
+  .row input { width: 84px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; font: inherit; }
+  #msg { margin-top: 8px; color: var(--warn); min-height: 1.5em; }
+  svg { width: 100%; height: 300px; display: block; background: #fbfcfd; border: 1px solid var(--line); border-radius: 6px; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th, td { padding: 4px 9px; text-align: right; border-bottom: 1px solid var(--line); }
+  th { color: var(--sub); font-weight: 600; } th:first-child, td:first-child { text-align: left; }
+  .tall { max-height: 420px; overflow: auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>macroAlign — 예제</h1>
+  <p class="sub">왼쪽 입력(JSON)을 고치면 바로 다시 계산한다. 쓰는 법은 <a href="README.md">README</a>.</p>
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>입력 — MacroAlign.build( 이것 )</h2>
+        <textarea id="inp" spellcheck="false"></textarea>
+        <div class="row">표 간격 <input id="step" value="50"> m</div>
+        <div id="msg"></div>
+      </div>
+    </div>
+    <div>
+      <div class="card"><h2>평면 <span style="font-weight:400;color:var(--sub)">— 파랑 직선 · 주황 크로소이드 · 초록 원 · 점선 IP 꺾은선</span></h2><svg id="plan"></svg></div>
+      <div class="card"><h2>곡선 제원 — AL.ips()</h2><div class="scroll" id="ips"></div></div>
+      <div class="card"><h2>종단 — AL.vips()</h2><div class="scroll" id="vips"></div></div>
+      <div class="card"><h2>좌표 — AL.table()</h2><div class="scroll tall" id="tab"></div></div>
+    </div>
+  </div>
+</main>
+<script src="macroalign.js"></script>
+<script>
+(function () {
+  var SAMPLE = {
+    axis: 'NE', sta0: 0,
+    ips: [{ x: 1000, y: 2000 }, { x: 1500, y: 2100, R: 300, A1: 150, A2: 150 }, { x: 1600, y: 2700 }],
+    vips: [{ sta: 0, el: 50 }, { sta: 300, el: 41, L: 160 }, { sta: 700, el: 49, L: 200 }, { sta: 1200, el: 44 }],
+    sl: [{ sta: 0, pct: -2 }, { sta: 400, pct: -6 }, { sta: 800, pct: -2 }],
+    sr: [{ sta: 0, pct: -2 }, { sta: 400, pct: 6 }, { sta: 800, pct: -2 }]
+  };
+  var $ = function (id) { return document.getElementById(id); };
+  var f = function (v, n) { return v == null || !isFinite(v) ? '' : v.toFixed(n == null ? 3 : n); };
+  var esc = function (v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
+  var table = function (head, body) { return '<table><tr>' + head.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>' + body.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>'; };
+  var S = MacroAlign.staText;
+
+  function drawPlan(AL) {
+    var W = 800, H = 300, pad = 24, pts = [], i, n = 400, col = { L: '#1f6feb', S: '#d97706', C: '#16a34a' };
+    for (i = 0; i <= n; i++) pts.push(AL.at(AL.sta0 + AL.length * i / n));
+    var P = AL.plan.P, all = pts.concat(P), x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    all.forEach(function (p) { x0 = Math.min(x0, p.E); x1 = Math.max(x1, p.E); y0 = Math.min(y0, p.N); y1 = Math.max(y1, p.N); });
+    var sc = Math.min((W - 2 * pad) / Math.max(x1 - x0, 1e-6), (H - 2 * pad) / Math.max(y1 - y0, 1e-6));
+    var X = function (e) { return (W - (x1 - x0) * sc) / 2 + (e - x0) * sc; }, Y = function (nn) { return H - (H - (y1 - y0) * sc) / 2 - (nn - y0) * sc; };   // 동 → 오른쪽 · 북 → 위
+    var h = P.length ? '<polyline fill="none" stroke="#9aa5b1" stroke-dasharray="4 4" points="' + P.map(function (p) { return X(p.E).toFixed(1) + ',' + Y(p.N).toFixed(1); }).join(' ') + '"/>' : '';
+    AL.plan.els.forEach(function (e) {
+      var q = [], m = Math.max(2, Math.ceil(e.L / AL.length * n)), k;
+      for (k = 0; k <= m; k++) { var p = AL.at(AL.sta0 + e.s0 + e.L * k / m); q.push(X(p.E).toFixed(1) + ',' + Y(p.N).toFixed(1)); }
+      h += '<polyline fill="none" stroke="' + col[e.type] + '" stroke-width="3" stroke-linecap="round" points="' + q.join(' ') + '"/>';
+    });
+    P.forEach(function (p) { h += '<circle cx="' + X(p.E).toFixed(1) + '" cy="' + Y(p.N).toFixed(1) + '" r="3" fill="#5d6b7c"/><text x="' + (X(p.E) + 6).toFixed(1) + '" y="' + (Y(p.N) - 6).toFixed(1) + '" font-size="12" fill="#5d6b7c">' + p.name + '</text>'; });
+    $('plan').setAttribute('viewBox', '0 0 ' + W + ' ' + H); $('plan').innerHTML = h;
+  }
+  function run() {
+    var input;
+    try { input = (new Function('return (' + $('inp').value + ')'))(); } catch (e) { $('msg').textContent = '입력을 읽지 못했다 — ' + e.message; return; }   // JSON 이든 자바스크립트 객체 표기든 읽는다
+    var AL = MacroAlign.build(input), ips = AL.ips(), note = [];
+    ips.forEach(function (r) { if (r.cut) note.push(r.name + ' : 크로소이드가 교각보다 길어 줄여 넣었다'); if (r.over) note.push(r.name + ' : 앞 곡선과 겹친다 — 끝이 EP 에 닿지 않는다'); });
+    $('msg').textContent = note.join(' · ');
+    drawPlan(AL);
+    $('ips').innerHTML = table(['IP', 'IA (°)', 'R', 'A1', 'A2', 'L1', 'Lc', 'L2', 'T1', 'T2', 'TS', 'SC', 'CS', 'ST'], ips.map(function (r) { return [r.name, f(r.IA, 4), f(r.R, 1), f(r.A1, 1), f(r.A2, 1), f(r.L1), f(r.Lc), f(r.L2), f(r.T1), f(r.T2), S(r.TS, 3), S(r.SC, 3), S(r.CS, 3), S(r.ST, 3)]; }));
+    $('vips').innerHTML = table(['VIP', 'Station', '계획고', 'L', 'g1 (%)', 'g2 (%)', 'BVC', 'EVC'], AL.vips().map(function (v) { return [v.name, S(v.sta, 3), f(v.el), f(v.L, 1), v.g1 == null ? '' : f(v.g1 * 100, 4), v.g2 == null ? '' : f(v.g2 * 100, 4), S(v.BVC, 3), S(v.EVC, 3)]; }));
+    $('tab').innerHTML = table(['Station', 'X', 'Y', '방위각 (°)', 'R', '계획고', '종단경사 (%)', '편경사 좌 (%)', '편경사 우 (%)'], AL.table(AL.sta0, AL.end, $('step').value).map(function (p) { return [S(p.sta, 3), f(p.X), f(p.Y), f(p.az, 5), p.R ? f(p.R, 1) : '∞', f(p.el), f(p.g * 100, 4), f(p.sl * 100, 3), f(p.sr * 100, 3)]; }));
+  }
+  $('inp').value = JSON.stringify(SAMPLE, null, 1).replace(/\{\n\s+"(x|sta)"/g, '{ "$1"').replace(/,\n\s+"(y|R|A1|A2|el|L|pct)"/g, ', "$1"').replace(/(\d|")\n\s+\}/g, '$1 }');
+  $('inp').addEventListener('input', run); $('step').addEventListener('input', run);
+  run();
+})();
+</script>
+</body>
+</html>
