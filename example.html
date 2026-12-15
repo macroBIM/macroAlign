@@ -15,10 +15,13 @@
   .grid > div { min-width: 0; }
   @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 16px; }
-  textarea { width: 100%; height: 420px; font: 12.5px/1.45 ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; color: var(--ink); background: #fbfcfd; }
+  textarea { width: 100%; height: 420px; font: 12.5px/1.45 ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; color: var(--ink); background: #fbfcfd; white-space: pre; overflow: auto; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; color: var(--sub); }
   .row input { width: 84px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; font: inherit; }
   #msg { margin-top: 8px; color: var(--warn); min-height: 1.5em; }
+  select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--ink); background: #fff; }
+  #note { margin: 8px 0 10px; color: var(--sub); }
+  #inp2 { height: 200px; } #subBox { display: none; margin-top: 12px; } #subBox.on, #subCard.on { display: block; } #subCard { display: none; }
   svg { width: 100%; height: 300px; display: block; background: #fbfcfd; border: 1px solid var(--line); border-radius: 6px; }
   .scroll { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -30,25 +33,34 @@
 <body>
 <main>
   <h1>macroAlign — 예제</h1>
-  <p class="sub">왼쪽 입력(JSON)을 고치면 바로 다시 계산한다. 쓰는 법은 <a href="README.md">README</a>.</p>
+  <p class="sub">예제를 고르고, 왼쪽 입력을 고치면 바로 다시 계산한다. 쓰는 법은 <a href="README.md">README</a>, 예제마다의 결과는 <a href="examples/README.md">examples/README.md</a>.</p>
   <div class="grid">
     <div>
       <div class="card">
+        <h2>예제</h2>
+        <select id="pick"></select>
+        <div id="note"></div>
         <h2>입력 — MacroAlign.build( 이것 )</h2>
-        <textarea id="inp" spellcheck="false"></textarea>
+        <textarea id="inp" spellcheck="false" wrap="off"></textarea>
+        <div id="subBox">
+          <h2>딸린 선형 — MacroAlign.onRef( 위의 것, 이것, <span id="mode"></span> )</h2>
+          <textarea id="inp2" spellcheck="false" wrap="off"></textarea>
+        </div>
         <div class="row">표 간격 <input id="step" value="50"> m</div>
         <div id="msg"></div>
       </div>
     </div>
     <div>
-      <div class="card"><h2>평면 <span style="font-weight:400;color:var(--sub)">— 파랑 직선 · 주황 크로소이드 · 초록 원 · 보라 난형 · 빨강 3차 포물선 · 점선 IP 꺾은선</span></h2><svg id="plan"></svg></div>
+      <div class="card"><h2>평면 <span style="font-weight:400;color:var(--sub)">— 파랑 직선 · 주황 크로소이드 · 초록 원 · 보라 난형 · 빨강 3차 포물선 · 점선 IP 꺾은선 · 청록 점선 딸린 선형</span></h2><svg id="plan"></svg></div>
       <div class="card"><h2>곡선 제원 — AL.ips()</h2><div class="scroll" id="ips"></div></div>
       <div class="card"><h2>종단 — AL.vips()</h2><div class="scroll" id="vips"></div></div>
       <div class="card"><h2>좌표 — AL.table()</h2><div class="scroll tall" id="tab"></div></div>
+      <div class="card" id="subCard"><h2>딸린 선형 위의 점 — onRef().at()</h2><div class="scroll tall" id="subTab"></div></div>
     </div>
   </div>
 </main>
 <script src="macroalign.js"></script>
+<script src="examples/samples.js"></script>
 <script>
 (function () {
   var SAMPLE = {
@@ -64,10 +76,14 @@
   var table = function (head, body) { return '<table><tr>' + head.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>' + body.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>'; };
   var S = MacroAlign.staText;
 
-  function drawPlan(AL) {
+  var MODE = 'ref';
+  function read(t) { return (new Function('return (' + t + ')'))(); }   // JSON 이든 자바스크립트 객체 표기(주석 포함)든 읽는다
+  function drawPlan(AL, SUB) {
     var W = 800, H = 300, pad = 24, pts = [], i, n = 400, col = { L: '#1f6feb', S: '#d97706', C: '#16a34a', E: '#9333ea', P: '#dc2626' };
     for (i = 0; i <= n; i++) pts.push(AL.at(AL.sta0 + AL.length * i / n));
-    var P = AL.plan.P, all = pts.concat(P), x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    var sp = [];
+    if (SUB) for (i = 0; i <= 200; i++) sp.push(SUB.at(SUB.sta0 + SUB.length * i / 200));
+    var P = AL.plan.P, all = pts.concat(P, sp), x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     all.forEach(function (p) { x0 = Math.min(x0, p.E); x1 = Math.max(x1, p.E); y0 = Math.min(y0, p.N); y1 = Math.max(y1, p.N); });
     var sc = Math.min((W - 2 * pad) / Math.max(x1 - x0, 1e-6), (H - 2 * pad) / Math.max(y1 - y0, 1e-6));
     var X = function (e) { return (W - (x1 - x0) * sc) / 2 + (e - x0) * sc; }, Y = function (nn) { return H - (H - (y1 - y0) * sc) / 2 - (nn - y0) * sc; };   // 동 → 오른쪽 · 북 → 위
@@ -77,23 +93,47 @@
       for (k = 0; k <= m; k++) { var p = AL.at(AL.sta0 + e.s0 + e.L * k / m); q.push(X(p.E).toFixed(1) + ',' + Y(p.N).toFixed(1)); }
       h += '<polyline fill="none" stroke="' + col[e.type] + '" stroke-width="3" stroke-linecap="round" points="' + q.join(' ') + '"/>';
     });
+    if (sp.length) h += '<polyline fill="none" stroke="#0891b2" stroke-width="2" stroke-dasharray="7 4" points="' + sp.map(function (p) { return X(p.E).toFixed(1) + ',' + Y(p.N).toFixed(1); }).join(' ') + '"/>';
     P.forEach(function (p) { h += '<circle cx="' + X(p.E).toFixed(1) + '" cy="' + Y(p.N).toFixed(1) + '" r="3" fill="#5d6b7c"/><text x="' + (X(p.E) + 6).toFixed(1) + '" y="' + (Y(p.N) - 6).toFixed(1) + '" font-size="12" fill="#5d6b7c">' + p.name + '</text>'; });
     $('plan').setAttribute('viewBox', '0 0 ' + W + ' ' + H); $('plan').innerHTML = h;
   }
   function run() {
-    var input;
-    try { input = (new Function('return (' + $('inp').value + ')'))(); } catch (e) { $('msg').textContent = '입력을 읽지 못했다 — ' + e.message; return; }   // JSON 이든 자바스크립트 객체 표기든 읽는다
-    var AL = MacroAlign.build(input), ips = AL.ips(), note = [];
+    var input, sub = null, hasSub = $('subBox').className === 'on';
+    try { input = read($('inp').value); if (hasSub) sub = read($('inp2').value); } catch (e) { $('msg').textContent = '입력을 읽지 못했다 — ' + e.message; return; }
+    var AL = MacroAlign.build(input), SUB = sub ? MacroAlign.build(sub) : null, ips = AL.ips(), note = [];
     ips.forEach(function (r) { if (r.cut) note.push(r.name + ' : 완화곡선이 교각보다 길어 줄여 넣었다'); if (r.mismatch) note.push(r.name + ' : 요소들이 도는 각과 교각이 ' + f(r.dIA, 4) + '° 다르다 — 시작 쪽에서 꺾인다'); if (r.ignoredA) note.push(r.name + ' : A1 · A2 는 쓰지 않았다'); if (r.over) note.push(r.name + ' : 앞 곡선과 겹친다 — 끝이 EP 에 닿지 않는다'); });
     $('msg').textContent = note.join(' · ');
-    drawPlan(AL);
+    drawPlan(AL, SUB);
     $('ips').innerHTML = table(['IP', '종류', 'IA (°)', 'R', 'A1', 'A2', 'L1', 'Lc', 'L2', 'T1', 'T2', 'TS', 'SC', 'CS', 'ST'], ips.map(function (r) { return [r.name, r.egg ? '난형 → R ' + f(r.R2, 1) + ' (AE ' + f(r.AE, 1) + ' · 길이 ' + f(r.LE) + (r.Lc2 ? ' · R2 원 ' + f(r.Lc2) : '') + ')' : r.compound ? '복합곡선 → R ' + f(r.R2, 1) + ' (' + f(r.Lc2) + ')' : r.cubic ? '3차 포물선 X1 ' + f(r.X1) : r.R > 0 ? (r.L1 > 0 || r.L2 > 0 ? '크로소이드' : '원곡선') : '꺾임', f(r.IA, 4), f(r.R, 1), f(r.A1, 1), f(r.A2, 1), f(r.L1), f(r.Lc), f(r.L2), f(r.T1), f(r.T2), S(r.TS, 3), S(r.SC, 3), S(r.CS, 3), S(r.ST, 3)]; }));
-    $('vips').innerHTML = table(['VIP', 'Station', '계획고', 'L', 'g1 (%)', 'g2 (%)', 'BVC', 'EVC'], AL.vips().map(function (v) { return [v.name, S(v.sta, 3), f(v.el), f(v.L, 1), v.g1 == null ? '' : f(v.g1 * 100, 4), v.g2 == null ? '' : f(v.g2 * 100, 4), S(v.BVC, 3), S(v.EVC, 3)]; }));
-    $('tab').innerHTML = table(['Station', 'X', 'Y', '방위각 (°)', 'R', '계획고', '종단경사 (%)', '편경사 좌 (%)', '편경사 우 (%)'], AL.table(AL.sta0, AL.end, $('step').value).map(function (p) { return [S(p.sta, 3), f(p.X), f(p.Y), f(p.az, 5), p.R ? f(p.R, 1) : '∞', f(p.el), f(p.g * 100, 4), f(p.sl * 100, 3), f(p.sr * 100, 3)]; }));
+    $('vips').innerHTML = !AL.vips().length ? '<span style="color:var(--sub)">종단은 넣지 않았다 — 계획고 0</span>' : table(['VIP', 'Station', '계획고', 'L', 'g1 (%)', 'g2 (%)', 'BVC', 'EVC'], AL.vips().map(function (v) { return [v.name, S(v.sta, 3), f(v.el), v.L1 !== v.L2 ? f(v.L1, 1) + ' + ' + f(v.L2, 1) : f(v.L, 1), v.g1 == null ? '' : f(v.g1 * 100, 4), v.g2 == null ? '' : f(v.g2 * 100, 4), S(v.BVC, 3), S(v.EVC, 3)]; }));
+    var rows = AL.table(AL.sta0, AL.end, $('step').value), hasGl = rows.some(function (p) { return p.gl != null; }), hasC = rows.some(function (p) { return p.cant; }), hasEq = AL.eqs && AL.eqs.length;
+    var head = ['Station', 'X', 'Y', '방위각 (°)', 'R', '계획고', '종단경사 (%)', '편경사 좌 (%)', '편경사 우 (%)'].concat(hasGl ? ['지반고'] : [], hasC ? ['캔트 (mm)'] : [], hasEq ? ['구간'] : []);
+    $('tab').innerHTML = table(head, rows.map(function (p) { return [S(p.sta, 3), f(p.X), f(p.Y), f(p.az, 5), p.R ? f(p.R, 1) : '∞', f(p.el), f(p.g * 100, 4), f(p.sl * 100, 3), f(p.sr * 100, 3)].concat(hasGl ? [f(p.gl)] : [], hasC ? [f(p.cant, 1)] : [], hasEq ? [p.seg + 1] : []); }));
+    if (SUB) {
+      var o = MacroAlign.onRef(AL, SUB, MODE), st = Math.max(+$('step').value || 50, 1), q = [], x;
+      for (x = SUB.sta0; x < SUB.end - 1e-9; x += st) q.push(o.at(x)); q.push(o.at(SUB.end));
+      $('subTab').innerHTML = table(['Station', 'X', 'Y', '방위각 (°)', '높이', '편경사 좌 (%)', '편경사 우 (%)', '본선 Station', '본선에서 옆으로'], q.map(function (p) { return [S(p.sta, 3), f(p.X), f(p.Y), f(p.az, 5), f(p.el), f(p.sl * 100, 3), f(p.sr * 100, 3), S(p.refSta, 3), f(p.refOffset)]; }));
+    }
   }
-  $('inp').value = JSON.stringify(SAMPLE, null, 1).replace(/\{\n\s+"(x|sta)"/g, '{ "$1"').replace(/,\n\s+"(y|R|A1|A2|R2|AE|Lc|Lc2|X1|X2|M|V|el|L|L1|L2|pct)"/g, ', "$1"').replace(/(\d|")\n\s+\}/g, '$1 }');
-  $('inp').addEventListener('input', run); $('step').addEventListener('input', run);
-  run();
+  // 예제 고르기 — examples/samples.js.  못 읽었으면 (파일 하나만 가져다 열었을 때) 위의 SAMPLE 하나만 쓴다
+  var LIST = (typeof MacroAlignSamples !== 'undefined' && MacroAlignSamples.length) ? MacroAlignSamples
+    : [{ id: 'all', group: '', title: '예제', note: '', src: JSON.stringify(SAMPLE, null, 1) }];
+  function pick(id) {
+    var s = LIST.filter(function (x) { return x.id === id; })[0] || LIST[0];
+    $('pick').value = s.id; $('note').textContent = s.note || '';
+    $('inp').value = s.src; $('inp2').value = s.sub || ''; $('mode').textContent = "'" + (s.mode || 'ref') + "'";
+    $('subBox').className = $('subCard').className = s.sub ? 'on' : ''; MODE = s.mode || 'ref';
+    try { history.replaceState(null, '', '#' + s.id); } catch (e) {}
+    run();
+  }
+  (function () {
+    var h = '', g = null;
+    LIST.forEach(function (s) { if (s.group !== g) { h += (g === null ? '' : '</optgroup>') + '<optgroup label="' + esc(s.group) + '">'; g = s.group; } h += '<option value="' + s.id + '">' + esc(s.title) + '</option>'; });
+    $('pick').innerHTML = h + '</optgroup>';
+  })();
+  $('pick').addEventListener('change', function () { pick($('pick').value); });
+  $('inp').addEventListener('input', run); $('inp2').addEventListener('input', run); $('step').addEventListener('input', run);
+  pick(location.hash.slice(1));
 })();
 </script>
 </body>

@@ -199,6 +199,19 @@ cases.concat([{ name: '3차 포물선 · 난형', a: { axis: 'NE', sta0: 300, ip
     mx = Math.max(mx, Math.abs(p.el - main.point(d, 6 + o).el), Math.abs(p.refSta - d), Math.abs(p.refOffset - (6 + o)), Math.abs(q.el - (main.point(d, 6).el + (o < 0 ? 0.03 * o : -0.04 * o))), Math.abs(u.el - ramp.point(s, o).el), Math.abs(W.at(s).el - main.point(d, 6).el)); }
   ok(mx < 1e-7, '여러 선형 : 딸린 선형의 높이 (' + E(mx) + ')'); }
 
+// ── 예제 (examples/samples.js) : 다 만들어지고, 일부러 낸 알림만 나고, 끝이 EP 에 닿는다
+{ const SM = require('../examples/samples.js'), ids = {};
+  SM.forEach(s => { const A = MA.build(s.input), got = {}, P = A.plan.P, ep = P[P.length - 1], e = A.at(A.end);
+    A.ips().forEach(r => { const fl = ['cut', 'over', 'mismatch'].filter(k => r[k]); if (fl.length) got[r.name] = fl; });
+    ok(!ids[s.id] && s.title && s.note && s.group, '예제 ' + s.id + ' : 이름 · 제목 · 설명'); ids[s.id] = 1;
+    ok(JSON.stringify(got) === JSON.stringify(s.flags || {}), '예제 ' + s.id + ' : 알림 ' + JSON.stringify(got) + ' ↔ 적어 둔 것 ' + JSON.stringify(s.flags || {}));
+    const miss = Math.hypot(e.E - ep.E, e.N - ep.N), over = Object.keys(got).some(k => got[k].indexOf('over') >= 0);
+    ok(A.length > 0 && (over ? miss > 1 : miss < 1e-4), '예제 ' + s.id + ' : 끝이 EP 에서 ' + E(miss));
+    ok(A.table().every(p => [p.X, p.Y, p.az, p.el, p.sl, p.sr].every(isFinite)), '예제 ' + s.id + ' : 표에 숫자가 아닌 것');
+    if (s.sub) { const B = MA.build(s.subInput), o = MA.onRef(A, B, s.mode), q = o.at(B.sta0 + B.length / 2); ok([q.X, q.el, q.refSta, q.refOffset].every(isFinite) && o.mode === s.mode, '예제 ' + s.id + ' : 딸린 선형'); } });
+  const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'examples', 'build.js'), '--check'], { encoding: 'utf8' });
+  ok(r.status === 0, '예제 그림 · 설명서 : ' + String(r.stdout).trim()); }
+
 // ── 기준값
 const stasOf = A => { const st = []; for (let k = -2; k <= 22; k++) st.push(A.sta0 + A.length * k / 20); A.ips().forEach(r => st.push(r.TS, r.SC, r.CS, r.ST)); A.vips().forEach(v => st.push(v.BVC, v.sta, v.EVC)); return st; };
 const file = path.join(__dirname, 'expected.json');

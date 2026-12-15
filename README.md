@@ -33,7 +33,7 @@ const MacroAlign = require('./macroalign.js');
 const AL = MacroAlign.build(input);
 ```
 
-[`example.html`](example.html) 을 브라우저로 열면 아래 예제가 표와 그림으로 나온다 (왼쪽 입력을 고치면 바로 다시 계산한다).
+[`example.html`](example.html) 을 브라우저로 열면 예제가 표와 그림으로 나온다 (예제를 고르고, 왼쪽 입력을 고치면 바로 다시 계산한다).
 
 ---
 
@@ -169,6 +169,80 @@ rail: { V: 90, M: 1000, Cmax: 160, Rmax: 2000 }   // 노선 전체에 같은 값
 - `ahead` 가 크면 그 사이의 Station 은 **없다**. 물으면 단절점을 준다.
 - `vips` · `sl` · `sr` · `gls` 의 Station 도 같은 규칙으로 읽는다. 겹치는 Station 에 놓인 줄에는 `seg` (구간 번호)를 넣어 가린다. 종단경사는 Station 의 차가 아니라 **실제 거리**로 계산한다.
 - 좌표 · 곡선 제원 · 표는 모두 그 자리에서 부르는 Station 으로 나온다. `at().dist` 는 시점에서의 실제 거리, `at().seg` 는 구간 번호다.
+
+---
+
+## 경우별 설명 · 예제
+
+경우마다 입력이 어떻게 생겼는지를 예제로 두었다. 그림을 누르면 그 예제의 **입력 전체와 계산 결과**([`examples/README.md`](examples/README.md))로 간다.
+입력은 [`examples/samples.js`](examples/samples.js) 에 글 그대로 있고, [`example.html`](example.html) 에서 골라 고쳐 볼 수 있다.
+
+```js
+const MacroAlign = require('./macroalign.js'), samples = require('./examples/samples.js');
+const s = samples.find(s => s.id === 'egg-one-ip');     // 아래 표의 예제 이름
+const AL = MacroAlign.build(s.input);
+```
+
+<!-- cases:start -->
+
+**한눈에**
+
+| | |
+|---|---|
+| <a href="examples/README.md#all"><img src="examples/fig/all.svg" width="330" alt="입력 체계 한눈에"></a> | **입력 체계 한눈에**<br>평면 · 종단 · 편경사 · 지반고 · 측점 단절을 한 객체에 다 넣은 것. 묶음 이름(ips · vips · sl · sr · gls · eqs)과 칸 이름이 입력 체계의 전부다. 철도 칸(rail · X1 · M · V)만 「3차 포물선」 예제에 따로 있다.<br>→ [입력과 결과](examples/README.md#all) |
+
+**평면**
+
+| | |
+|---|---|
+| <a href="examples/README.md#line"><img src="examples/fig/line.svg" width="330" alt="직선"></a> | **직선**<br>점 둘이면 선형이다. BP 와 EP.<br>→ [입력과 결과](examples/README.md#line) |
+| <a href="examples/README.md#kink"><img src="examples/fig/kink.svg" width="330" alt="꺾임 — 반경 없는 IP · 글자로 넣은 숫자"></a> | **꺾임 — 반경 없는 IP · 글자로 넣은 숫자**<br>IP 에 R 을 비우면 그 자리에서 꺾인 채로 둔다. 숫자는 글자("1,250.5")로 넣어도 읽는다 — 표에서 옮겨 온 값을 그대로 넣을 수 있다.<br>→ [입력과 결과](examples/README.md#kink) |
+| <a href="examples/README.md#circle"><img src="examples/fig/circle.svg" width="330" alt="단곡선 — 원곡선만"></a> | **단곡선 — 원곡선만**<br>IP 에 R 만 넣는다. 직선 – 원 – 직선. 곡선의 시점 · 종점(BC · EC)은 ips() 의 TS(= SC) · ST(= CS) 로 나온다.<br>→ [입력과 결과](examples/README.md#circle) |
+| <a href="examples/README.md#clothoid"><img src="examples/fig/clothoid.svg" width="330" alt="크로소이드 – 원 – 크로소이드 (대칭)"></a> | **크로소이드 – 원 – 크로소이드 (대칭)**<br>도로의 기본형. A1 · A2 는 크로소이드 파라미터 A 이고 길이는 L = A² / R 이다 (A 150 · R 300 → L 75 m).<br>→ [입력과 결과](examples/README.md#clothoid) |
+| <a href="examples/README.md#clothoid-asym"><img src="examples/fig/clothoid-asym.svg" width="330" alt="크로소이드 — 비대칭 · 한쪽만"></a> | **크로소이드 — 비대칭 · 한쪽만**<br>들어가는 쪽(A1)과 나가는 쪽(A2)을 따로 넣는다. 0 이면 그쪽은 완화곡선 없이 원이 바로 직선과 만난다.<br>→ [입력과 결과](examples/README.md#clothoid-asym) |
+| <a href="examples/README.md#s-curve"><img src="examples/fig/s-curve.svg" width="330" alt="IP 여럿 — S 곡선 · 큰 좌표 · 시점 Station"></a> | **IP 여럿 — S 곡선 · 큰 좌표 · 시점 Station**<br>IP 를 잇달아 놓으면 된다. 꺾이는 방향은 좌표에서 나온다 (왼쪽 · 오른쪽을 따로 넣지 않는다). 좌표는 측량 좌표 그대로, 시점 Station 도 그대로 넣는다.<br>→ [입력과 결과](examples/README.md#s-curve) |
+
+**난형 · 복합곡선**
+
+| | |
+|---|---|
+| <a href="examples/README.md#egg-elements"><img src="examples/fig/egg-elements.svg" width="330" alt="난형 — 요소마다 IP 하나"></a> | **난형 — 요소마다 IP 하나**<br>원(R 400) – 난형(400 → 150) – 원(R 150). 요소 하나가 IP 하나이고, IP 는 그 요소의 시작 접선과 끝 접선이 만나는 점이다. 선형 계산서가 요소마다 IP 를 주는 꼴일 때 이대로 옮긴다.<br>→ [입력과 결과](examples/README.md#egg-elements) |
+| <a href="examples/README.md#egg-one-ip"><img src="examples/fig/egg-one-ip.svg" width="330" alt="난형 — 한 IP 에 다"></a> | **난형 — 한 IP 에 다**<br>크로소이드(A1) – 원(R) – 난형(AE) – 원(R2) – 크로소이드(A2) 를 IP 하나에 넣는다. 교각 하나로는 두 원곡선의 길이가 정해지지 않으므로 Lc(R 원곡선 길이)나 Lc2 하나를 준다 — 다른 쪽이 남는 각을 받는다.<br>→ [입력과 결과](examples/README.md#egg-one-ip) |
+| <a href="examples/README.md#compound"><img src="examples/fig/compound.svg" width="330" alt="복합곡선 — 두 원이 바로 만난다"></a> | **복합곡선 — 두 원이 바로 만난다**<br>AE 없이 R · R2 를 넣는다. R 500 을 180 m 돌고, 남는 각을 R 250 이 받는다. 교과서의 복합곡선 그대로다 (한쪽 중심각을 주면 다른 쪽이 정해진다).<br>→ [입력과 결과](examples/README.md#compound) |
+
+**철도**
+
+| | |
+|---|---|
+| <a href="examples/README.md#rail"><img src="examples/fig/rail.svg" width="330" alt="3차 포물선 — 노선 공통값"></a> | **3차 포물선 — 노선 공통값**<br>속도와 캔트 배수를 rail 에 한 번만 넣고 IP 에는 R 만 넣는다. 캔트 C = 11.8 · V² / R, 완화곡선 길이 X1 = M × C. R 이 Rmax 를 넘는 IP 에는 완화곡선을 두지 않는다. at(sta).cant 로 캔트가 나온다.<br>→ [입력과 결과](examples/README.md#rail) |
+| <a href="examples/README.md#rail-x1"><img src="examples/fig/rail-x1.svg" width="330" alt="3차 포물선 — IP 마다 따로"></a> | **3차 포물선 — IP 마다 따로**<br>X1(접선을 따라 잰 완화곡선 길이)을 바로 넣거나, IP 마다 M · V 를 넣는다. 나가는 쪽 길이가 다르면 X2 를 더한다.<br>→ [입력과 결과](examples/README.md#rail-x1) |
+
+**종단 · 편경사**
+
+| | |
+|---|---|
+| <a href="examples/README.md#profile"><img src="examples/fig/profile-profile.svg" width="330" alt="종단 — 종단곡선 · 비대칭 · 지반고"></a> | **종단 — 종단곡선 · 비대칭 · 지반고**<br>VIP 의 Station · 계획고 · 종단곡선 길이. L 은 VIP 앞뒤로 반씩이고, 앞뒤 길이가 다르면 L1 · L2 로 넣는다. BVC · EVC 는 계산해서 준다. 지반고는 Station – 높이 표다.<br>→ [입력과 결과](examples/README.md#profile) |
+| <a href="examples/README.md#super"><img src="examples/fig/super.svg" width="330" alt="편경사 — 왼쪽 · 오른쪽 표"></a> | **편경사 — 왼쪽 · 오른쪽 표**<br>편경사가 바뀌는 Station 과 그 값(%)을 왼쪽 · 오른쪽 따로 적는다. 중심에서 바깥으로 갈 때 오르면 +, 내리면 −. 사이는 곧게 잇는다. point(sta, offset) 이 이 값을 넣은 높이를 준다.<br>→ [입력과 결과](examples/README.md#super) |
+
+**측점 단절 · 여러 선형**
+
+| | |
+|---|---|
+| <a href="examples/README.md#break"><img src="examples/fig/break.svg" width="330" alt="측점 단절 (Broken Chain)"></a> | **측점 단절 (Broken Chain)**<br>Station 500 인 자리부터 480 이라 부른다 — 480 ~ 500 이 두 번 나온다. at(490) 은 앞 구간, at(490, 1) 은 뒤 구간이다. 겹치는 Station 에 놓인 VIP · 편경사 줄에는 seg(구간 번호)를 넣어 가린다. 종단경사는 실제 거리로 계산한다.<br>→ [입력과 결과](examples/README.md#break) |
+| <a href="examples/README.md#ramp"><img src="examples/fig/ramp.svg" width="330" alt="여러 선형 — 본선과 연결로"></a> | **여러 선형 — 본선과 연결로**<br>선형을 따로 만들고 MacroAlign.onRef(본선, 연결로, mode) 로 묶는다. 연결로 위 점의 자리는 연결로의 평면에서, 높이는 mode 에 따라 본선에서 받는다 (ref : 본선 계획고 · 편경사만 / refEl : 중심 높이는 본선에서, 옆으로는 연결로 편경사 / sub : 연결로 것 그대로).<br>→ [입력과 결과](examples/README.md#ramp) |
+
+**안 맞는 입력**
+
+| | |
+|---|---|
+| <a href="examples/README.md#flag-cut"><img src="examples/fig/flag-cut.svg" width="330" alt="완화곡선이 교각보다 길다 → 줄여 넣는다 (cut)"></a> | **완화곡선이 교각보다 길다 → 줄여 넣는다 (cut)**<br>크로소이드 둘이 도는 각이 교각보다 크다. 멈추지 않고 둘을 같은 비율로 줄여 넣고(원곡선 길이 0) ips() 의 cut 으로 알린다.<br>→ [입력과 결과](examples/README.md#flag-cut) |
+| <a href="examples/README.md#flag-over"><img src="examples/fig/flag-over.svg" width="330" alt="곡선끼리 겹친다 → 직선 없이 잇는다 (over)"></a> | **곡선끼리 겹친다 → 직선 없이 잇는다 (over)**<br>IP 사이가 가까워 앞 곡선의 끝이 뒤 곡선의 시작을 지나친다. 뒤 곡선을 앞 곡선의 끝에서 바로 이어 놓고 over 로 알린다 — 이때 선형의 끝은 넣은 EP 에 닿지 않는다.<br>→ [입력과 결과](examples/README.md#flag-over) |
+| <a href="examples/README.md#flag-mismatch"><img src="examples/fig/flag-mismatch.svg" width="330" alt="난형의 각이 교각과 다르다 → 알리기만 한다 (mismatch)"></a> | **난형의 각이 교각과 다르다 → 알리기만 한다 (mismatch)**<br>「난형 — 요소마다 IP 하나」 예제에서 AE 만 180 → 160 으로 바꿨다. 난형이 짧아져 교각보다 7.4° 덜 돈다. 남는 각을 원호로 채우지 않는다 — 난형의 끝을 나가는 꺾은선에 접하게 놓고, 앞 원곡선의 끝에서 난형의 시작까지 곧게 잇는다 (그 자리에서 방향이 꺾인다). ips() 의 mismatch · dIA 로 알린다.<br>→ [입력과 결과](examples/README.md#flag-mismatch) |
+
+<!-- cases:end -->
+
+그림의 색 : 파랑 직선 · 주황 크로소이드 · 초록 원 · 보라 난형 · 빨강 3차 포물선. 흰 점은 요소가 바뀌는 자리, 점선은 IP 꺾은선이다.
+이 표와 그림, `examples/README.md` 는 `node examples/build.js` 가 만든다.
 
 ---
 
@@ -332,7 +406,7 @@ var AL2  = MacroAlign.fromElements(JSON.parse(json));   // 받는 쪽 — AL2.at
   | 38° (R 150 · L 200) | 0.02 mm |
   | 72° (R 100 · L 250) | 0.1 mm |
 
-- `node test/test.js` 가 보는 것 (261 항목):
+- `node test/test.js` 가 보는 것 (339 항목):
   - 선형의 끝이 넣은 EP 좌표에 닿는가 (접선길이 식이 틀리면 어긋난다) — 겹치지 않은 선형에서 1e-9 m 안
   - 대칭 크로소이드의 접선길이 · 원곡선 길이가 교과서 급수식과 같은가 — 1e-6 m 안
   - 원곡선 구간의 세 점이 만드는 원의 반경이 넣은 R 인가
@@ -345,6 +419,7 @@ var AL2  = MacroAlign.fromElements(JSON.parse(json));   // 받는 쪽 — AL2.at
   - 옆으로 뗀 점의 좌표에서 Station · 거리 · 높이를 되찾는가 (1e-7 m 안). 각을 주고 찾은 Station 이 맞는가
   - 측점 단절을 넣은 선형이 같은 자리에서 단절 없는 선형과 같은 값을 내는가. 겹치는 · 없는 Station 을 규칙대로 읽는가
   - 철도 공통값 · 캔트 · 지반고 · 여러 선형의 높이
+  - 예제(`examples/samples.js`) 19 개가 다 만들어지고, 일부러 낸 알림(cut · over · mismatch)만 나고, 끝이 EP 에 닿는가. 예제의 그림 · 설명서가 지금 입력에서 다시 만든 것과 같은가
   - `test/expected.json` 과 같은가 — macroBIM 서버 엔진이 같은 입력으로 낸 값이다 (1e-9 안)
 - **시판 선형 프로그램의 평면 선형 계산서와 견준 것** (2026-12-15) : 꺾임 · 단곡선 · 대칭 · 비대칭 · 한쪽만 크로소이드가 든 IP 7 개짜리 구간(2.6 km, 좌표가 27 만 · 13 만 m 대)에서, 계산서에 찍힌 좌표 156 점과의 차가 **최대 0.008 mm**, 교각 · 원곡선 길이 · 곡선 시작 Station 이 계산서와 같다.
   - **난형** : 난형 5 · 원곡선 3 으로 된 IP 8 개짜리 선형(757 m). 요소 여덟의 시점 · 종점 Station 이 0.01 mm 안, 요소 안의 좌표 45 점이 **최대 0.01 mm**, 방위각 0.1 초 안.
